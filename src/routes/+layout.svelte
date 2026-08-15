@@ -162,7 +162,7 @@
 				></span>
 				<span class="nav-text">Setări</span>
 			</a>
-			<p class="versiune">v1.0.0 · atelier</p>
+			<p class="versiune">v1.0.1 · atelier</p>
 		</div>
 	</aside>
 

@@ -37,20 +37,33 @@ export async function execute(sql: string, params: unknown[] = []) {
 }
 
 /**
- * Ruleaza mai multe comenzi ca un tot: daca una esueaza, nimic nu ramane pe jumatate.
- * Necesar de ex. la salvarea productiei, unde scriem in production_log,
- * production_days si usage_log deodata.
+ * AICI A FOST `transaction()`. A FOST SCOASA INTENTIONAT — vezi bug 001.
+ *
+ * Arata asa, si parea rezonabila:
+ *
+ *     await execute('BEGIN');
+ *     await fn();
+ *     await execute('COMMIT');
+ *
+ * Nu functioneaza. `tauri-plugin-sql` lucreaza printr-un POOL DE CONEXIUNI:
+ * fiecare `execute()` imprumuta o conexiune si o da inapoi dupa. Nimic nu
+ * garanteaza ca `BEGIN`, scrierile si `COMMIT` ajung pe aceeasi conexiune.
+ * Cand nu ajung, conexiunea se intoarce in pool ramasa in tranzactie, iar prima
+ * operatie care o primeste mai tarziu esueaza cu
+ * „cannot start a transaction within a transaction".
+ *
+ * **O tranzactie nu se poate construi din apeluri separate peste un pool.**
+ *
+ * Ce se face in loc, dupa cat de mult conteaza atomicitatea:
+ *
+ *  1. **O singura instructiune.** Un `INSERT` cu mai multe randuri e atomic prin
+ *     definitie. Vezi `insertBucati()` din `inventar.ts`.
+ *  2. **Doua instructiuni cu esec benign.** Cand jumatatea ramasa nu strica
+ *     nimic si se vede in interfata — vezi `createItemType()`.
+ *  3. **O comanda in Rust.** Cand datele chiar trebuie sa se schimbe impreuna:
+ *     acolo exista `Transaction` legat de o conexiune anume, cu ROLLBACK
+ *     automat. Vezi `src-tauri/src/productie.rs`.
  */
-export async function transaction(fn: () => Promise<void>): Promise<void> {
-	await execute('BEGIN');
-	try {
-		await fn();
-		await execute('COMMIT');
-	} catch (err) {
-		await execute('ROLLBACK');
-		throw err;
-	}
-}
 
 // ---------------------------------------------------------------------------
 //  Setari (tabela cheie/valoare)

@@ -1,6 +1,19 @@
-import { execute, select, selectOne, transaction } from './db';
+import { invoke } from '@tauri-apps/api/core';
+import { execute, select, selectOne } from './db';
 import { acum } from './recurenta';
 import type { Part, PartCategory, ProductionDay, ProductionDayStatus } from './types';
+
+/**
+ * NOTA — de ce cele trei operatii de mai jos trec prin Rust si nu prin SQL direct.
+ *
+ * Productia notata si contorul de uzura al sculei trebuie sa se schimbe IMPREUNA.
+ * O tranzactie ceruta din TypeScript nu poate garanta asta: `tauri-plugin-sql`
+ * lucreaza printr-un pool de conexiuni, iar un `BEGIN` trimis ca apel separat
+ * poate ajunge pe alta conexiune decat scrierile de dupa el (bug 001).
+ *
+ * In Rust exista obiectul `Transaction`, legat de o conexiune anume, cu ROLLBACK
+ * automat daca ceva esueaza. Vezi `src-tauri/src/productie.rs`.
+ */
 
 // ---------------------------------------------------------------------------
 //  Categorii de produs — administrate DIN APLICATIE
@@ -225,34 +238,14 @@ export interface ProductionInput {
  * (le intretin trigger-ele din baza), iar `production_log` spune ce ai fabricat.
  */
 export async function addProduction(input: ProductionInput): Promise<number> {
-	let newId = 0;
-	await transaction(async () => {
-		const res = await execute(
-			`INSERT INTO production_log (prod_date, part_id, qty, machine_unit_id, tool_unit_id, note)
-			 VALUES ($1,$2,$3,$4,$5,$6)`,
-			[
-				input.prod_date,
-				input.part_id,
-				input.qty,
-				input.machine_unit_id ?? null,
-				input.tool_unit_id ?? null,
-				input.note || null
-			]
-		);
-		newId = res.lastInsertId as number;
-
-		if (input.tool_unit_id) {
-			// momentul se scrie explicit, in ora locala — vezi nota din recurenta.ts
-			await execute(
-				`INSERT INTO usage_log (unit_id, at, amount, source, source_id, job_ref)
-				 VALUES ($1, $2, $3, 'productie', $4, $5)`,
-				[input.tool_unit_id, acum(), input.qty, newId, input.prod_date]
-			);
-		}
-
-		await marcheazaZiua(input.prod_date, 'notat');
+	return invoke<number>('productie_adauga', {
+		prodDate: input.prod_date,
+		partId: input.part_id,
+		qty: input.qty,
+		machineUnitId: input.machine_unit_id ?? null,
+		toolUnitId: input.tool_unit_id ?? null,
+		note: input.note || null
 	});
-	return newId;
 }
 
 /**
@@ -263,40 +256,11 @@ export async function addProduction(input: ProductionInput): Promise<number> {
  * `recursive_triggers` activat, iar fara trigger contorul sculei ar ramane umflat.
  */
 export async function deleteProduction(id: number): Promise<void> {
-	const rand = await selectOne<{ prod_date: string }>(
-		'SELECT prod_date FROM production_log WHERE id = $1',
-		[id]
-	);
-	if (!rand) return;
-
-	await transaction(async () => {
-		await execute("DELETE FROM usage_log WHERE source = 'productie' AND source_id = $1", [id]);
-		await execute('DELETE FROM production_log WHERE id = $1', [id]);
-
-		// Daca ziua a ramas fara inregistrari, o redeschidem: altfel promptul de
-		// la ora fixa ar considera-o notata si n-ar mai intreba niciodata de ea.
-		const rest = await selectOne<{ n: number }>(
-			'SELECT COUNT(*) AS n FROM production_log WHERE prod_date = $1',
-			[rand.prod_date]
-		);
-		if ((rest?.n ?? 0) === 0) {
-			await execute("DELETE FROM production_days WHERE prod_date = $1 AND status = 'notat'", [
-				rand.prod_date
-			]);
-		}
-	});
+	await invoke('productie_sterge', { id });
 }
 
 export async function updateProductionQty(id: number, qty: number): Promise<void> {
-	await transaction(async () => {
-		await execute('UPDATE production_log SET qty = $1 WHERE id = $2', [qty, id]);
-		// randul de utilizare generat trebuie sa urmeze cantitatea, ca sa nu se
-		// desincronizeze contorul de uzura
-		await execute("UPDATE usage_log SET amount = $1 WHERE source = 'productie' AND source_id = $2", [
-			qty,
-			id
-		]);
-	});
+	await invoke('productie_cantitate', { id, qty });
 }
 
 // ---------------------------------------------------------------------------

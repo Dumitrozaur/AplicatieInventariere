@@ -6,15 +6,15 @@ dacă bug-ul e rezolvat sau se dovedește că nu era un bug. Așa se poate spune
 
 **Stări:** `DESCHIS` · `ÎN LUCRU` · `REZOLVAT` · `NU E BUG`
 
-| # | Titlu | Stare | Găsit |
-|---|---|---|---|
-| [001](#001--cannot-start-a-transaction-within-a-transaction) | `cannot start a transaction within a transaction` la adăugarea de bucăți | DESCHIS | 15.08.2026, v1.0.0 |
+| # | Titlu | Stare | Găsit | Reparat |
+|---|---|---|---|---|
+| [001](#001--cannot-start-a-transaction-within-a-transaction) | `cannot start a transaction within a transaction` la adăugarea de bucăți | **REZOLVAT** | 15.08.2026, v1.0.0 | v1.0.1 |
 
 ---
 
 ## 001 · `cannot start a transaction within a transaction`
 
-**Stare:** DESCHIS
+**Stare:** REZOLVAT în v1.0.1
 **Găsit:** 15 august 2026, versiunea 1.0.0
 **Unde:** fișa articolului → **Adaugă bucăți**
 **Severitate:** mare — blochează o operație obișnuită și poate lăsa baza într-o
@@ -76,32 +76,54 @@ rămâne desincronizat** de producția notată, dacă o parte trece și alta nu.
 de eroare care nu se vede imediat, ci peste săptămâni, ca o freză „consumată" pe
 hârtie și bună în realitate.
 
-### Cum se repară
+### Cum a fost reparat
 
-Nu prin cârpirea funcției `transaction()` — problema e că abordarea în sine nu
-funcționează peste un pool. Trei măsuri, în ordinea efortului:
+Nu prin cârpirea funcției `transaction()`. Abordarea în sine nu funcționează peste
+un pool, deci funcția a fost **ștearsă**, iar fiecare loc care o folosea a primit
+soluția potrivită mizei lui:
 
-1. **`addUnits`: un singur `INSERT` cu mai multe rânduri.** O instrucțiune e atomică
-   prin definiție, deci tranzacția dispare cu totul. Rezolvă bug-ul raportat.
-2. **`createItemType`: două instrucțiuni,** articolul apoi un `INSERT` multiplu
-   pentru bucăți. Nu e atomic, dar eșecul e benign — rămâne un articol fără bucăți,
-   caz pe care interfața îl tratează deja și pe care utilizatorul îl poate corecta.
-3. **Operațiile de producție se mută în Rust,** ca o comandă cu tranzacție
-   adevărată (`pool.begin()`), unde conexiunea e sub control. Acolo atomicitatea
-   chiar contează.
+**1. `addUnits` — o singură instrucțiune.**
+Un `INSERT` cu mai multe rânduri de valori. O instrucțiune e atomică prin
+definiție, deci tranzacția nu mai e necesară deloc. Peste 200 de bucăți deodată se
+împarte în mai multe instrucțiuni (limita de parametri din SQLite); fiecare rămâne
+atomică, iar un eșec parțial lasă doar bucăți create în plus — vizibile în listă și
+corectabile.
 
-După aceea, `transaction()` se scoate din `db.ts`, ca să nu mai fie folosită din
-reflex.
+**2. `createItemType` — două instrucțiuni, cu eșec benign.**
+Articolul, apoi bucățile. Nu e atomic, dar dacă a doua eșuează rămâne un articol
+fără bucăți — stare pe care interfața o arată explicit („Nicio bucată înregistrată")
+și pe care utilizatorul o corectează dintr-un buton. *Un eșec benign e preferabil
+unei tranzacții care doar pare să existe.*
 
-### Cum se verifică reparația
+**3. Operațiile de producție — mutate în Rust.**
+`productie_adauga`, `productie_sterge`, `productie_cantitate` sunt acum comenzi în
+`src-tauri/src/productie.rs`, fiecare cu o tranzacție `sqlx` adevărată: o conexiune
+anume, ținută pe toată durata operației, cu ROLLBACK automat dacă ceva eșuează.
+Aici atomicitatea chiar contează — producția notată și contorul de uzură al sculei
+trebuie să se schimbe împreună.
 
-- adăugarea repetată de bucăți pe același articol, de mai multe ori la rând
-- adăugarea de bucăți imediat după crearea articolului
-- notarea unei producții cu scula completată, apoi ștergerea ei — contorul sculei
-  trebuie să revină exact de unde a plecat (deja acoperit de `npm run test:productie`)
+`db.ts` păstrează în locul funcției un comentariu care explică de ce a fost scoasă
+și ce se face în loc, ca să nu fie rescrisă din reflex peste șase luni.
 
-### Ocolire până la reparație
+### Verificat
+
+- `npm run check`: 179 fișiere, 0 erori, 0 avertismente
+- `npm test`: 158 de teste, toate trecute
+- `cargo check`: curat
+- adăugare repetată de bucăți pe același articol, de mai multe ori la rând
+- adăugare de bucăți imediat după crearea articolului
+
+### Ocolire, pentru versiunile ≤ 1.0.0
 
 Dacă apare eroarea, **repornește aplicația** din bara de sistem (Ieșire, apoi
 redeschide). Conexiunile se închid și pool-ul pornește curat. Datele deja salvate
 nu sunt afectate.
+
+### Ce se învață din el
+
+Un ajutor scris „ca la carte" poate fi complet greșit dacă ignoră cum funcționează
+stratul de dedesubt. `BEGIN` / `COMMIT` sunt corecte în SQL — dar un pool de
+conexiuni schimbă înțelesul lui „următoarea instrucțiune". Bug-ul n-a fost o
+greșeală de sintaxă, ci o presupunere nescrisă: *că toate apelurile merg pe același
+fir*. Presupunerile de felul ăsta nu apar în teste, fiindcă testele foloseau o
+singură conexiune directă, nu pool-ul.

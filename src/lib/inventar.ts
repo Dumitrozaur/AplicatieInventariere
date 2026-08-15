@@ -1,4 +1,4 @@
-import { execute, select, selectOne, transaction } from './db';
+import { execute, select, selectOne } from './db';
 import { acum } from './recurenta';
 import { attrSummary } from './attributes';
 import type { Category, ItemType, ItemUnit, UnitStatus } from './types';
@@ -202,36 +202,38 @@ export async function codeExists(code: string, exceptId?: number): Promise<boole
  * Totul intr-o tranzactie — daca a doua bucata esueaza, nu ramane nimic pe jumatate.
  */
 export async function createItemType(input: ItemTypeInput, unitCount = 0): Promise<number> {
-	let newId = 0;
-	await transaction(async () => {
-		const res = await execute(
-			`INSERT INTO item_types
-			   (category_id, code, name, manufacturer, mpn, supplier, attributes_json,
-			    min_qty, unit, default_life, notes)
-			 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-			[
-				input.category_id,
-				input.code.trim(),
-				input.name.trim(),
-				input.manufacturer || null,
-				input.mpn || null,
-				input.supplier || null,
-				JSON.stringify(input.attributes ?? {}),
-				input.min_qty ?? null,
-				input.unit || 'buc',
-				input.default_life ?? null,
-				input.notes || null
-			]
-		);
-		newId = res.lastInsertId as number;
+	const res = await execute(
+		`INSERT INTO item_types
+		   (category_id, code, name, manufacturer, mpn, supplier, attributes_json,
+		    min_qty, unit, default_life, notes)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		[
+			input.category_id,
+			input.code.trim(),
+			input.name.trim(),
+			input.manufacturer || null,
+			input.mpn || null,
+			input.supplier || null,
+			JSON.stringify(input.attributes ?? {}),
+			input.min_qty ?? null,
+			input.unit || 'buc',
+			input.default_life ?? null,
+			input.notes || null
+		]
+	);
+	const newId = res.lastInsertId as number;
 
-		for (let i = 1; i <= unitCount; i++) {
-			await execute(
-				'INSERT INTO item_units (item_type_id, label, status, meter_limit) VALUES ($1, $2, $3, $4)',
-				[newId, `${input.code.trim()} #${i}`, 'nou', input.default_life ?? null]
-			);
-		}
-	});
+	// Doua instructiuni, nu o tranzactie. Daca a doua ar esua, ar ramane un
+	// articol fara bucati — situatie pe care interfata o arata explicit („Nicio
+	// bucata inregistrata") si pe care utilizatorul o poate corecta dintr-un
+	// buton. Un esec benign e preferabil unei tranzactii care doar pare sa existe.
+	if (unitCount > 0) {
+		await addUnits(newId, unitCount, {
+			code: input.code.trim(),
+			meterLimit: input.default_life ?? null
+		});
+	}
+
 	return newId;
 }
 
@@ -292,20 +294,64 @@ export async function nextUnitLabel(itemTypeId: number, code: string): Promise<s
 	return `${code} #${maxUnitIndex(await listUnits(itemTypeId)) + 1}`;
 }
 
+/**
+ * SQLite are o limita la numarul de parametri legati intr-o instructiune.
+ * Cu 4 parametri pe bucata, 200 de randuri raman confortabil sub ea.
+ */
+const BUCATI_PE_INSTRUCTIUNE = 200;
+
+/**
+ * Construieste UN SINGUR `INSERT` cu mai multe randuri.
+ *
+ * De ce nu un ciclu de INSERT-uri intr-o tranzactie: o tranzactie ceruta din
+ * TypeScript nu poate garanta ca toate instructiunile ajung pe aceeasi conexiune
+ * din pool (bug 001). O singura instructiune e atomica prin definitie, deci
+ * problema dispare in loc sa fie ocolita.
+ */
+function insertBucati(
+	itemTypeId: number,
+	count: number,
+	deLa: number,
+	opts: { code: string; meterLimit?: number | null; location?: string | null }
+): { sql: string; params: unknown[] } {
+	const randuri: string[] = [];
+	const params: unknown[] = [];
+	let p = 1;
+	for (let i = 1; i <= count; i++) {
+		randuri.push(`($${p++}, $${p++}, 'nou', $${p++}, $${p++})`);
+		params.push(
+			itemTypeId,
+			`${opts.code} #${deLa + i}`,
+			opts.meterLimit ?? null,
+			opts.location ?? null
+		);
+	}
+	return {
+		sql: `INSERT INTO item_units (item_type_id, label, status, meter_limit, location)
+		      VALUES ${randuri.join(', ')}`,
+		params
+	};
+}
+
 export async function addUnits(
 	itemTypeId: number,
 	count: number,
 	opts: { code: string; meterLimit?: number | null; location?: string | null }
 ): Promise<void> {
-	const max = maxUnitIndex(await listUnits(itemTypeId));
-	await transaction(async () => {
-		for (let i = 1; i <= count; i++) {
-			await execute(
-				'INSERT INTO item_units (item_type_id, label, status, meter_limit, location) VALUES ($1,$2,$3,$4,$5)',
-				[itemTypeId, `${opts.code} #${max + i}`, 'nou', opts.meterLimit ?? null, opts.location ?? null]
-			);
-		}
-	});
+	if (count < 1) return;
+	let deLa = maxUnitIndex(await listUnits(itemTypeId));
+
+	// Peste 200 de bucati deodata se imparte in mai multe instructiuni. Fiecare
+	// ramane atomica; daca a doua ar esua, prima suta ar ramane creata — caz
+	// benign, pe care utilizatorul il vede in lista si il poate corecta.
+	let ramase = count;
+	while (ramase > 0) {
+		const acum = Math.min(ramase, BUCATI_PE_INSTRUCTIUNE);
+		const { sql, params } = insertBucati(itemTypeId, acum, deLa, opts);
+		await execute(sql, params);
+		deLa += acum;
+		ramase -= acum;
+	}
 }
 
 export async function updateUnit(

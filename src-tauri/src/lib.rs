@@ -2,6 +2,7 @@ mod alerts;
 mod backup;
 mod db;
 mod notify;
+mod productie;
 mod scheduler;
 mod tray;
 
@@ -145,7 +146,10 @@ pub fn run() {
             backup::backup_acum,
             backup::deschide_folder_backup,
             backup::cale_backup,
-            backup::exporta_fisier
+            backup::exporta_fisier,
+            productie::productie_adauga,
+            productie::productie_sterge,
+            productie::productie_cantitate
         ])
         .setup(|app| {
             let handle = app.handle().clone();
