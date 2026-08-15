@@ -965,3 +965,76 @@ vechi. Verificat dupa instalare: baza si copiile de siguranta au supravietuit.
   romana. Se rezolva cu `bundle > windows > nsis > custom_language_files`.
 - **Captura de ecran in README** — un repo public are nevoie de una.
 - **Structura meniului** difera de mockup. Decizie amanata, nu uitata.
+---
+
+# Dupa 1.0 — directia pentru 1.1
+
+*Notat la lansarea 1.0. Aplicatia intra intr-o perioada de folosire si calibrare
+inainte de a incepe lucrul la 1.1.*
+
+## Ce s-a cerut
+
+**Versiune de telefon**, cu drepturi diferite fata de desktop:
+
+- inventarul **doar de citit** — se vede tot, nu se modifica nimic
+- **task-urile se pot modifica**: adaugare si stergere
+
+In paralel, utilizatorul monteaza un calculator care va gazdui site-ul de
+prezentare al brandului si aplicatia de inventar.
+
+## Consecinta pe care merita s-o stie inainte de a configura gazda
+
+**Asta nu e o adaugare peste 1.0, e o schimbare de arhitectura.** Versiunea
+1.0 a fost proiectata deliberat ca aplicatie locala: SQLite pe disc, zero
+infrastructura, fara retea, fara conturi. A fost alegerea corecta pentru un om si
+un calculator, si de aceea aplicatia e rapida si nu se strica niciodata.
+
+Un telefon care vede acelasi inventar cere ca datele sa stea undeva accesibil
+amandurora. Adica:
+
+1. **Baza se muta pe gazda**, iar aplicatia de desktop devine si ea un client.
+   Alternativa — sincronizare intre doua baze — e mult mai grea decat pare
+   (conflicte, ordine, ceasuri diferite) si nu merita pentru un singur utilizator.
+2. **Apare un strat de acces**: un serviciu mic care sta intre baza si clienti.
+3. **Apare autentificarea**, fie si minima. Din clipa in care ceva e accesibil din
+   afara atelierului, „oricine stie adresa poate sterge task-uri" nu mai e acceptabil.
+4. **Motorul de alerte se muta pe gazda** — altfel notificarile ar depinde de un
+   calculator din atelier care poate fi oprit.
+
+**Ce NU se schimba:** modelul de date. Cele 13 tabele, regulile de alertare,
+contoarele, recurenta — toate raman. Se schimba doar cine tine baza si cum se
+ajunge la ea. Asta inseamna ca cele 158 de teste raman valabile.
+
+## O recomandare pentru partea de telefon
+
+**Aplicatie web (PWA), nu aplicatie nativa.** Se deschide in browserul telefonului,
+se poate pune pe ecranul principal ca o iconita si arata ca o aplicatie obisnuita.
+Motivele:
+
+- **fara magazine de aplicatii** — fara cont de dezvoltator, fara taxe anuale, fara
+  asteptat aprobari la fiecare corectura
+- **acelasi cod** de interfata ca desktopul: aceleasi tokens, aceleasi componente,
+  aceeasi tema
+- merge si pe Android, si pe iPhone
+
+Compromisul real: notificarile pe iPhone sunt limitate pentru aplicatiile web.
+Daca notificarile pe telefon devin importante, se revine la discutie.
+
+## De observat in perioada de calibrare
+
+Lucrurile astea se vad doar folosind aplicatia, si vor face 1.1 mai bun:
+
+- **Ora promptului de productie** — 15:00 e potrivita, sau notezi de fapt la alta ora?
+- **Pragul de uzura de 80%** — te avertizeaza prea devreme sau prea tarziu?
+- **Ce cauti cel mai des pe telefon**, cand esti in atelier si nu la calculator.
+  Asta decide ce se pune primul pe ecranul mic.
+- **Cate alerte primesti pe zi.** Daca sunt prea multe, se ignora si toata faza 5
+  devine inutila. Pragurile sunt reglabile din Setari.
+- **Ce campuri de scula ramân mereu goale** — pot fi scoase din formular.
+
+## Ramas neterminat din 1.0
+
+- Installer romano-englez amestecat (`custom_language_files`)
+- Captura de ecran in README
+- Structura meniului fata de mockup
+- Originalul vectorial al logo-ului, pentru iconite mai curate la dimensiuni mari
