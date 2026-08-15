@@ -1,0 +1,42 @@
+﻿{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Luthar's Inventory",
+  "version": "1.0.0",
+  "identifier": "ro.atelier.inventar",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../build"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Atelier",
+    "copyright": "© Atelier",
+    "category": "Productivity",
+    "shortDescription": "Inventar de scule, mentenanță și producție pentru atelier CNC",
+    "longDescription": "Ține evidența sculelor, mașinilor, instrumentelor de măsură și consumabilelor dintr-un atelier CNC. Avertizează înainte ca lipsa să doară: scule ajunse la capătul duratei de viață, mentenanță scadentă, stoc sub prag, termene depășite. Ține și un jurnal zilnic al pieselor produse.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Romanian"],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  }
+}

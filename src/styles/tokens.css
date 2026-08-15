@@ -1,0 +1,361 @@
+/* ============================================================================
+   DESIGN TOKENS — singura sursa de adevar pentru culori, spatieri si tipografie.
+
+   Tema „Luthar's Inventory": pergament cald pe deschis, navy adanc pe inchis,
+   accent auriu in ambele. Titluri cu serifa, corp sans, date monospatiate.
+
+   REGULA: nicio culoare scrisa direct intr-o componenta. Doar var(--...).
+
+   Temele functioneaza in trei stari:
+     1. :root                                -> paleta deschisa, completa
+     2. @media (prefers-color-scheme: dark)  -> urmeaza setarea sistemului
+     3. :root[data-theme="dark"|"light"]     -> alegerea explicita a userului
+   ============================================================================ */
+
+:root {
+    /* ---------- Suprafete (deschis: pergament cald) ---------- */
+    --c-bg:            #f4f1e6;   /* panza aplicatiei */
+    --c-surface:       #fffefa;   /* panouri, tabele, carduri */
+    --c-surface-2:     #efebdd;   /* capete de tabel, pastile, campuri */
+    --c-surface-hover: #f7f4ea;
+    --c-sidebar:       #f0ece0;   /* al doilea plan: bara laterala si cea de sus */
+
+    --c-text:          #1c1a15;
+    --c-text-muted:    #66604f;
+    --c-text-faint:    #918a76;
+    --c-text-invert:   #fffefa;
+
+    --c-border:        #e3ddca;
+    --c-border-strong: #cdc5ac;
+
+    /* ---------- Accent: auriu ----------
+       Doua valori, fiindca auriul are doua roluri cu cerinte opuse:
+         --c-accent      pentru TEXT (linkuri, stari active). Auriul luminos
+                         pica pragul de contrast ca text pe crem — 2,9:1 —
+                         asa ca rolul asta primeste o treapta mai inchisa.
+         --c-accent-fill pentru FUNDALURI (butoane, insigne, patratele).
+                         Acolo conteaza sa fie luminos, iar textul de deasupra
+                         e inchis. */
+    --c-accent:        #856611;
+    --c-accent-hover:  #6d5309;
+    --c-accent-fill:   #b8912a;
+    --c-accent-fill-h: #a17d1e;
+    --c-accent-soft:   #f6efd8;   /* fundal discret pentru starea activa */
+    --c-accent-ink:    #241d06;   /* text asezat PE auriul de umplere */
+
+    /* ---------- Panou inversat ----------
+       In tema deschisa, panoul de alerte e intentionat inchis: e singurul loc
+       din ecran care are voie sa strige. In tema inchisa devine un panou
+       obisnuit, cu contur auriu. */
+    --c-invers-bg:     #262b33;
+    --c-invers-2:      #2f353f;
+    --c-invers-text:   #f0ece0;
+    --c-invers-muted:  #9aa0aa;
+    --c-invers-border: #363d47;
+    /* pe fundalul inchis al panoului inversat merge auriul LUMINOS, nu cel
+       de text: aici raportul se inverseaza (5,9:1 fata de 1,7:1) */
+    --c-invers-accent: #d9b23f;
+
+    /* ---------- Severitati ---------- */
+    --c-info:          #1d5c72;
+    --c-info-soft:     #dfeef4;
+    --c-warn:          #9a6b06;
+    --c-warn-soft:     #f8eed2;
+    --c-danger:        #a92b1e;
+    --c-danger-soft:   #f7e2de;
+    --c-success:       #3f6212;
+    --c-success-soft:  #e6eed6;
+
+    /* ---------- Stari de scula (item_units.status) ---------- */
+    --c-st-nou:          var(--c-success);
+    --c-st-in-uz:        var(--c-info);
+    --c-st-uzat:         var(--c-warn);
+    --c-st-reascutit:    #6d4aa8;
+    --c-st-reparatie:    #a4326b;
+    --c-st-casat:        var(--c-text-faint);
+
+    /* ---------- Serii pentru grafice ----------
+       Ordinea NU e decorativa: e mecanismul care tine culorile distincte pentru
+       daltonism. Validata cu scriptul, pe fundalurile reale ale aplicatiei,
+       inclusiv dupa trecerea la aceasta tema. Nu reordona si nu adauga o a 9-a
+       culoare fara sa revalidezi — peste 8 serii se pliaza in „Altele". */
+    --seria-1: #2a78d6;
+    --seria-2: #eb6834;
+    --seria-3: #1baf7a;
+    --seria-4: #eda100;
+    --seria-5: #e87ba4;
+    --seria-6: #008300;
+    --seria-7: #4a3aa7;
+    --seria-8: #e34948;
+
+    --grafic-grila: #e8e2d0;   /* caroiaj: o treapta fata de suprafata, niciodata punctat */
+    --grafic-axa:   #cdc5ac;
+
+    /* ---------- Spatiere (scala 4px) ---------- */
+    --sp-1:  0.25rem;   /*  4px */
+    --sp-2:  0.5rem;    /*  8px */
+    --sp-3:  0.75rem;   /* 12px */
+    --sp-4:  1rem;      /* 16px */
+    --sp-5:  1.5rem;    /* 24px */
+    --sp-6:  2rem;      /* 32px */
+    --sp-7:  3rem;      /* 48px */
+
+    /* ---------- Tipografie ----------
+       Trei roluri distincte, nu trei fonte care seamana:
+         serifa  — titluri si cifre mari, dau caracterul
+         sans    — interfata si textul de lucru
+         mono    — coduri, cantitati, ore; cifrele se aliniaza vertical
+       Toate sunt fonte de sistem: aplicatia nu are voie sa ceara nimic din
+       internet, iar un font care lipseste ar strica asezarea. */
+    --font-titlu: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+    --font-ui:    system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono:  "Cascadia Mono", Consolas, "SF Mono", ui-monospace, monospace;
+
+    --fs-xs:  0.75rem;    /* 12px — etichete, insigne */
+    --fs-sm:  0.8125rem;  /* 13px — text de tabel */
+    --fs-md:  0.875rem;   /* 14px — implicit in aplicatii desktop */
+    --fs-lg:  1rem;       /* 16px */
+    --fs-xl:  1.25rem;    /* 20px — titluri de sectiune */
+    --fs-2xl: 1.75rem;    /* 28px — titlul paginii, cu serifa */
+
+    --fw-normal:   400;
+    --fw-medium:   500;
+    --fw-semibold: 600;
+
+    --lh-tight: 1.2;
+    --lh-base:  1.5;
+
+    /* spatierea larga a etichetelor mici majuscule */
+    --ls-eticheta: 0.08em;
+
+    /* ---------- Forma ---------- */
+    --r-sm: 3px;
+    --r-md: 5px;
+    --r-lg: 8px;
+    --r-full: 999px;
+
+    --shadow-sm: 0 1px 2px rgb(60 50 20 / 0.06);
+    --shadow-md: 0 2px 10px rgb(60 50 20 / 0.10);
+    --shadow-lg: 0 8px 28px rgb(60 50 20 / 0.14);
+
+    /* ---------- Miscare ---------- */
+    --t-fast: 100ms ease;
+    --t-base: 160ms ease;
+
+    /* ---------- Layout ---------- */
+    --sidebar-w:   208px;
+    --topbar-h:    52px;
+    --content-max: 1400px;
+}
+
+/* Tema intunecata — urmeaza sistemul, dar NU cand userul a cerut explicit light */
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        --c-bg:            #1a1e25;
+        --c-surface:       #232830;
+        --c-surface-2:     #2b313a;
+        --c-surface-hover: #2f3540;
+        --c-sidebar:       #14181e;
+
+        --c-text:          #ebe7da;
+        --c-text-muted:    #949aa5;
+        --c-text-faint:    #6d7480;
+        --c-text-invert:   #14181e;
+
+        --c-border:        #2f353f;
+        --c-border-strong: #424a56;
+
+        /* pe fundal inchis auriul luminos e deja lizibil ca text (7,3:1),
+           deci ambele roluri folosesc aceeasi nuanta */
+        --c-accent:        #d9b23f;
+        --c-accent-hover:  #e8c258;
+        --c-accent-fill:   #d9b23f;
+        --c-accent-fill-h: #e8c258;
+        --c-accent-soft:   #322c19;
+        --c-accent-ink:    #1a1508;
+
+        /* pe inchis, panoul de alerte nu se mai inverseaza — se distinge
+           prin conturul auriu, nu prin fundal */
+        --c-invers-bg:     #232830;
+        --c-invers-2:      #2b313a;
+        --c-invers-text:   #ebe7da;
+        --c-invers-muted:  #949aa5;
+        --c-invers-border: var(--c-accent);
+        --c-invers-accent: var(--c-accent);
+
+        --c-info:          #56b6d4;
+        --c-info-soft:     #17303a;
+        --c-warn:          #e0a83a;
+        --c-warn-soft:     #352a12;
+        --c-danger:        #ef7367;
+        --c-danger-soft:   #3a1e1a;
+        --c-success:       #86bb4a;
+        --c-success-soft:  #22300f;
+
+        --c-st-reascutit:  #a78bfa;
+        --c-st-reparatie:  #e8709f;
+
+        --seria-1: #3987e5;
+        --seria-2: #d95926;
+        --seria-3: #199e70;
+        --seria-4: #c98500;
+        --seria-5: #d55181;
+        --seria-6: #008300;
+        --seria-7: #9085e9;
+        --seria-8: #e66767;
+
+        --grafic-grila: #2d333d;
+        --grafic-axa:   #424a56;
+
+        --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
+        --shadow-md: 0 2px 10px rgb(0 0 0 / 0.45);
+        --shadow-lg: 0 8px 28px rgb(0 0 0 / 0.55);
+    }
+}
+
+/* Alegerea explicita a userului bate setarea sistemului, in ambele directii */
+:root[data-theme="dark"] {
+    --c-bg:            #1a1e25;
+    --c-surface:       #232830;
+    --c-surface-2:     #2b313a;
+    --c-surface-hover: #2f3540;
+    --c-sidebar:       #14181e;
+
+    --c-text:          #ebe7da;
+    --c-text-muted:    #949aa5;
+    --c-text-faint:    #6d7480;
+    --c-text-invert:   #14181e;
+
+    --c-border:        #2f353f;
+    --c-border-strong: #424a56;
+
+    --c-accent:        #d9b23f;
+    --c-accent-hover:  #e8c258;
+    --c-accent-fill:   #d9b23f;
+    --c-accent-fill-h: #e8c258;
+    --c-accent-soft:   #322c19;
+    --c-accent-ink:    #1a1508;
+
+    --c-invers-bg:     #232830;
+    --c-invers-2:      #2b313a;
+    --c-invers-text:   #ebe7da;
+    --c-invers-muted:  #949aa5;
+    --c-invers-border: var(--c-accent);
+    --c-invers-accent: var(--c-accent);
+
+    --c-info:          #56b6d4;
+    --c-info-soft:     #17303a;
+    --c-warn:          #e0a83a;
+    --c-warn-soft:     #352a12;
+    --c-danger:        #ef7367;
+    --c-danger-soft:   #3a1e1a;
+    --c-success:       #86bb4a;
+    --c-success-soft:  #22300f;
+
+    --c-st-reascutit:  #a78bfa;
+    --c-st-reparatie:  #e8709f;
+
+    --seria-1: #3987e5;
+    --seria-2: #d95926;
+    --seria-3: #199e70;
+    --seria-4: #c98500;
+    --seria-5: #d55181;
+    --seria-6: #008300;
+    --seria-7: #9085e9;
+    --seria-8: #e66767;
+
+    --grafic-grila: #2d333d;
+    --grafic-axa:   #424a56;
+
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
+    --shadow-md: 0 2px 10px rgb(0 0 0 / 0.45);
+    --shadow-lg: 0 8px 28px rgb(0 0 0 / 0.55);
+}
+
+/* ============================================================================
+   Reset minimal + stiluri de baza
+   ============================================================================ */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+}
+
+body {
+    background: var(--c-bg);
+    color: var(--c-text);
+    font-family: var(--font-ui);
+    font-size: var(--fs-md);
+    line-height: var(--lh-base);
+    -webkit-font-smoothing: antialiased;
+    /* aplicatie desktop: fara selectie accidentala la click-uri repetate */
+    user-select: none;
+}
+
+/* dar in campuri si in zonele de continut, selectia trebuie sa mearga */
+input, textarea, select, [data-selectable] { user-select: text; }
+
+/* Titlurile poarta serifa — ea da caracterul temei. Interfata ramane sans. */
+h1, h2, h3, h4 {
+    margin: 0;
+    font-weight: var(--fw-normal);
+    line-height: var(--lh-tight);
+}
+
+h1 {
+    font-family: var(--font-titlu);
+    font-size: var(--fs-2xl);
+    letter-spacing: -0.01em;
+}
+
+h3 {
+    font-family: var(--font-titlu);
+    font-size: var(--fs-lg);
+}
+
+/* h2 ramane eticheta mica majuscula, nu titlu cu serifa — asa se citeste
+   ca antet de sectiune, nu ca al doilea titlu de pagina */
+h2 {
+    font-family: var(--font-ui);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-semibold);
+    text-transform: uppercase;
+    letter-spacing: var(--ls-eticheta);
+    color: var(--c-text-muted);
+}
+
+p { margin: 0; }
+
+a { color: var(--c-accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+button, input, select, textarea { font: inherit; color: inherit; }
+
+/* Focus vizibil — obligatoriu pentru navigare de la tastatura.
+   Formularele se completeaza cu Tab si Enter, deci conteaza. */
+:focus-visible {
+    outline: 2px solid var(--c-accent);
+    outline-offset: 2px;
+    border-radius: var(--r-sm);
+}
+
+/* Cifrele din tabele trebuie sa se alinieze pe verticala */
+.num, td.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
+
+/* Eticheta mica majuscula, reluata in tot ecranul */
+.eticheta-mica {
+    font-size: var(--fs-xs);
+    text-transform: uppercase;
+    letter-spacing: var(--ls-eticheta);
+    color: var(--c-text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
+}
