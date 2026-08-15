@@ -49,7 +49,9 @@ pub fn arata_fereastra<R: Runtime>(app: &AppHandle<R>, ruta: Option<&str>) {
     }
 
     match WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("Luthar's Inventory")
+        // Apostrof tipografic, nu ASCII: NSIS trateaza ' drept caracter de
+        // citare si sparge numele in argumente, oprind construirea installer-ului.
+        .title("Luthar’s Inventory")
         .inner_size(1280.0, 800.0)
         .min_inner_size(900.0, 600.0)
         .resizable(true)
