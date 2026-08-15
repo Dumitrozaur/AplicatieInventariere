@@ -112,6 +112,8 @@ Câteva convenții care contează dacă modifici codul:
 - **Tipurile din `src/lib/types.ts` trebuie ținute la zi cu schema SQL** — nu există
   verificare automată între ele.
 
+Bug-urile cunoscute, numerotate și documentate, sunt în [`docs/BUGS.md`](docs/BUGS.md).
+
 Planul complet pe faze, cu deciziile și motivele lor, e în [`docs/PLAN.md`](docs/PLAN.md).
 Contextul de produs — cine o folosește și după ce principii e proiectată — e în
 [`PRODUCT.md`](PRODUCT.md).
