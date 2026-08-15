@@ -889,3 +889,79 @@ npm test              # 158 de teste
 npm run check         # tipuri TypeScript și Svelte
 npm run tauri build   # installer NSIS
 ```
+
+## F7 si versiunea 1.0.0 — incheiate
+
+Tema „Luthar's Inventory" aplicata, logo-ul de brand pus ca iconita, proiectul
+pregatit pentru publicare.
+
+### Tema
+
+Pergament cald pe deschis, navy adanc pe inchis, accent auriu in ambele. Titluri cu
+serifa (Georgia), corp sans, date monospatiate. Bara de sus cu cautare globala
+(tasta / de oriunde), bara laterala cu marca, patratele de stare si insigne cu
+numarul de alerte si task-uri scadente. Panoul de alerte e inversat pe inchis in
+tema deschisa — singurul element caruia i se permite sa strige.
+
+**Auriul a trebuit despartit in doua valori.** Tonul luminos din design e potrivit
+ca FUNDAL de buton, dar ca TEXT pe crem da 2,92:1 — sub prag. Acum `--c-accent` e
+tonul de text (5,33:1) si `--c-accent-fill` cel de fundal. Pe tema inchisa sunt
+aceeasi nuanta, fiindca acolo raportul se inverseaza.
+
+**S-a renuntat la chipul de utilizator** din bara de sus: aplicatia n-are conturi,
+iar un avatar ar promite o functie inexistenta. In locul lui, comutatorul de tema.
+
+Toate cele 24 de perechi text/fundal au fost verificate calculat, in ambele teme.
+
+### Iconita
+
+Logo-ul brandului generat in toate dimensiunile. Sursa era 242x259 px si nepatrata —
+centrata pe panza patrata cu 6% aer, ridicata la 1024 intr-un singur pas de
+interpolare. **Daca apare originalul vectorial, merita regenerat de acolo.**
+
+Iconitele Android/iOS produse de `tauri icon` sunt excluse din repo: aplicatia e
+doar pentru Windows si `tauri.conf.json` nu le refera.
+
+### Pregatirea pentru publicare
+
+- `LICENSE` (MIT). **Titularul e „Luthar M." — de inlocuit daca numele legal difera.**
+- Versiunea **1.0.0** in cele trei fisiere care trebuie tinute sincronizate
+- `README.md` rescris pentru un cititor din afara
+- `.gitattributes` pentru sfarsituri de linie normalizate
+- Repository initializat pe ramura `main`, patru commit-uri
+
+### Doua greseli facute si reparate pe parcurs
+
+**BOM in fisierele de configurare.** `Set-Content -Encoding utf8` din PowerShell 5.1
+scrie UTF-8 CU BOM, iar parserele JSON il resping: `package.json` si
+`tauri.conf.json` au devenit necitibile, oprind si verificarea de tipuri, si
+compilarea Rust. Reparat scriind prin `UTF8Encoding` fara BOM.
+
+**Apostroful ASCII a rupt installer-ul.** NSIS trateaza `'` drept caracter de
+citare, deci numele se spargea in argumente:
+`macro requires 4 parameter(s), passed 7`. Rezolvat cu apostroful tipografic,
+care e oricum caracterul corect.
+
+### Numele si datele
+
+Aplicatia se numeste acum **Luthar's Inventory** peste tot.
+
+**Identificatorul `ro.atelier.inventar` a ramas neschimbat, intentionat.** De el
+depinde locul bazei de date; schimbandu-l, datele ar fi ramas orfane intr-un folder
+vechi. Verificat dupa instalare: baza si copiile de siguranta au supravietuit.
+
+### Verificat
+
+- `npm run check`: 179 fisiere, 0 erori, 0 avertismente
+- `npm test`: 158 de teste, toate trecute
+- `cargo check`: curat
+- Installer **2,11 MB**, instalat pe curat, aplicatia porneste (32 MB), datele intacte
+
+### Ramas de facut
+
+- **Dezinstalarea vechii versiuni „Inventar Atelier"** — a ramas separat, fiind alt
+  nume de produs. Datele nu sunt afectate.
+- **Installer romano-englez amestecat**: mesajele proprii ale Tauri n-au traducere
+  romana. Se rezolva cu `bundle > windows > nsis > custom_language_files`.
+- **Captura de ecran in README** — un repo public are nevoie de una.
+- **Structura meniului** difera de mockup. Decizie amanata, nu uitata.
