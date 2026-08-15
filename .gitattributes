@@ -1,0 +1,16 @@
+# Normalizează sfârșiturile de linie la LF în istoric, indiferent de sistemul
+# pe care se lucrează. Fără asta, cine clonează pe Linux sau macOS vede
+# întregul proiect ca modificat, deși nu s-a schimbat nimic.
+* text=auto eol=lf
+
+# Fișiere binare — nu se atinge nimic în ele
+*.png  binary
+*.ico  binary
+*.icns binary
+*.jpg  binary
+*.pdf  binary
+*.db   binary
+
+# Fișierele generate nu contează la statisticile de limbaj ale repository-ului
+package-lock.json   linguist-generated
+src-tauri/Cargo.lock linguist-generated
