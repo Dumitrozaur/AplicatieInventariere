@@ -1,4 +1,4 @@
-﻿# Plan — Aplicație inventariere atelier CNC
+# Plan — Aplicație inventariere atelier CNC
 
 ## Context
 

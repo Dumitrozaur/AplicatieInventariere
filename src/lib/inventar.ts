@@ -1,4 +1,4 @@
-﻿import { execute, select, selectOne, transaction } from './db';
+import { execute, select, selectOne, transaction } from './db';
 import { acum } from './recurenta';
 import { attrSummary } from './attributes';
 import type { Category, ItemType, ItemUnit, UnitStatus } from './types';

@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "inventar-atelier"
 version = "1.0.0"
 description = "Luthar's Inventory — inventar de scule, mentenanta si productie pentru atelier CNC"

@@ -1,4 +1,4 @@
-﻿<script lang="ts">
+<script lang="ts">
 	import '../styles/tokens.css';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
