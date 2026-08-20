@@ -9,6 +9,7 @@ dacă bug-ul e rezolvat sau se dovedește că nu era un bug. Așa se poate spune
 | # | Titlu | Stare | Găsit | Reparat |
 |---|---|---|---|---|
 | [001](#001--cannot-start-a-transaction-within-a-transaction) | `cannot start a transaction within a transaction` la adăugarea de bucăți | **REZOLVAT** | 15.08.2026, v1.0.0 | v1.0.1 |
+| [002](#002--motorul-de-alerte-se-oprește-tăcut) | Motorul de alerte se oprește tăcut după câteva ore | DESCHIS | 20.08.2026, v1.0.1 | — |
 
 ---
 
@@ -127,3 +128,69 @@ conexiuni schimbă înțelesul lui „următoarea instrucțiune". Bug-ul n-a fos
 greșeală de sintaxă, ci o presupunere nescrisă: *că toate apelurile merg pe același
 fir*. Presupunerile de felul ăsta nu apar în teste, fiindcă testele foloseau o
 singură conexiune directă, nu pool-ul.
+
+
+---
+
+## 002 · Motorul de alerte se oprește tăcut
+
+**Stare:** DESCHIS
+**Găsit:** 20 august 2026, versiunea 1.0.1
+**Unde:** procesul de fundal (`src-tauri/src/scheduler.rs`)
+**Severitate:** critică — anulează în tăcere funcția principală a aplicației
+
+### Ce se vede
+
+Un consumabil rămas sub pragul minim a fost completat (2 → 3 bucăți, prag 2), dar
+alerta „sub pragul minim" a rămas afișată ore în șir, ca și cum aplicația n-ar ști
+că stocul e acum peste prag.
+
+### Măsurători
+
+| | |
+|---|---|
+| Procesul aplicației | pornit de **22 h 10 min**, rulează |
+| Ultima acțiune a motorului | **07:42:03** |
+| Mișcarea de stoc care rezolvă alerta | **10:00:45** |
+| Momentul observării | **13:08** |
+| Rulări așteptate în interval | ~12 (interval configurat: 15 min) |
+| Rulări efective | **0** |
+
+### Ce NU e cauza
+
+Regula de stoc a fost rulată separat, cu interogarea exactă din `alerts.rs`, pe baza
+de date reală: întoarce **zero articole** sub prag. Tipurile sunt `real`, nu text,
+deci nu e o comparație de șiruri. Cu lista de candidați goală, `rezolva_disparutele`
+ar închide alerta la prima rulare.
+
+**Logica e corectă. Problema e că nu se mai execută.**
+
+### Ipoteze, neconfirmate încă
+
+1. Bucla din `bucla_alerte` moare — o panică într-un task `tokio` omoară doar acel
+   task, tăcut, fără să oprească aplicația.
+2. `ruleaza_o_data` eșuează în mod repetat, iar eroarea se scrie pe `stderr`, care
+   e invizibil când aplicația e pornită normal, nu dintr-un terminal.
+3. Cele două bucle (intervalul și ora fixă) își deschid fiecare propriul pool și se
+   blochează reciproc pe scriere.
+
+### Defectul de fond, dincolo de cauză
+
+**Un motor care rulează în fundal fără niciun jurnal vizibil nu poate fi
+diagnosticat.** Acum, dacă se oprește, nu există nicio urmă: nici în interfață, nici
+într-un fișier. Asta trebuie reparat odată cu bug-ul, altfel următoarea oprire va fi
+la fel de greu de prins.
+
+### Direcția de reparație
+
+1. **Jurnal pe disc** pentru procesul de fundal, plus un rând în Setări cu „ultima
+   verificare: acum X minute". Dacă valoarea aia îngheață, se vede imediat.
+2. **Bucla nu trebuie să poată muri**: fiecare rulare izolată, cu prinderea panicilor,
+   astfel încât o eroare să sară un ciclu, nu să oprească totul.
+3. **Reevaluare imediată după o schimbare relevantă** — completarea unui stoc, bifarea
+   unui task. Nu are sens să aștepți 15 minute ca aplicația să afle ce tocmai ai făcut.
+
+### Ocolire până la reparație
+
+Repornirea aplicației din bara de sistem repornește și motorul. Butonul
+**Verifică acum** din ecranul Alerte forțează o rulare imediată.

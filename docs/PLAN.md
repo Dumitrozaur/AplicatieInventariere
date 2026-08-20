@@ -1038,3 +1038,98 @@ Lucrurile astea se vad doar folosind aplicatia, si vor face 1.1 mai bun:
 - Captura de ecran in README
 - Structura meniului fata de mockup
 - Originalul vectorial al logo-ului, pentru iconite mai curate la dimensiuni mari
+
+---
+
+# Planul pentru 1.0.2
+
+*Scris pe 20 august 2026, după trei săptămâni de folosire reală. Prioritățile nu vin
+dintr-o listă de dorințe, ci din ce arată baza de date: 24 de tipuri, 270 de bucăți
+fizice, 20 de articole cu linkuri înghesuite în „Observații", zero planuri de
+mentenanță, zero locații completate.*
+
+## 0. Bug 002 — motorul de alerte se oprește tăcut
+
+**Intră primul, înaintea oricărei funcții noi.** Vezi fișa completă în `BUGS.md`.
+
+Simptomul raportat — „am completat uleiul, dar alerta a rămas" — nu e o problemă a
+regulii de stoc. Regula, rulată separat pe datele reale, întoarce corect zero
+articole sub prag. Problema e că motorul nu mai rulează: aplicația era pornită de 22
+de ore, iar ultima lui acțiune fusese cu cinci ore înainte.
+
+Trei lucruri, în ordine:
+
+1. **Jurnal pe disc pentru procesul de fundal**, plus un rând în Setări: „ultima
+   verificare: acum X minute". Fără asta, următoarea oprire va fi la fel de invizibilă.
+   *Se face primul — altfel reparăm pe întuneric.*
+2. **Bucla nu trebuie să poată muri.** Fiecare ciclu izolat, cu prinderea panicilor,
+   ca o eroare să sară o rulare, nu să oprească tot.
+3. **Reevaluare imediată după o schimbare relevantă** — completare de stoc, bifare de
+   task, marcare ca reascuțit. N-are sens să aștepți 15 minute ca aplicația să afle
+   ce tocmai ai făcut sub ochii ei. Asta rezolvă și nemulțumirea de fond, dincolo de bug.
+
+## 1. Linkuri către produs
+
+**Dovada:** 20 din 24 de articole au un URL în „Observații", în medie 453 de
+caractere. Din cele 708 ale celui mai lung, **618 sunt balast de urmărire** — partea
+utilă e `aliexpress.com/item/1005003309212187.html`.
+
+- coloană nouă `link` pe `item_types`
+- la salvare, URL-ul se curăță de parametrii de urmărire
+- afișat scurt și clicabil, se deschide în browser
+- **migrarea mută automat linkurile existente** din `notes` în câmpul nou; nu
+  reintroduci nimic
+
+## 2. Mai multe scule pentru o piesă
+
+**Cerut direct:** unele piese se prelucrează cu mai multe scule, deci toate ar trebui
+să-și miște contorul când notezi producția.
+
+- tabelă nouă `part_tools`: rețeta piesei — ce **tipuri** de sculă îi trebuie
+- formularul de producție arată un rând pentru fiecare sculă din rețetă; alegi bucata
+  fizică folosită
+- se creează câte un rând de utilizare pentru fiecare, nu unul singur
+
+**Nu e nevoie de o tabelă pentru partea de producție:** `usage_log` leagă deja mai
+multe rânduri de aceeași înregistrare prin `source_id`. Ștergerea și corecția
+cantității funcționează deja pentru N scule — filtrează după înregistrare, nu după sculă.
+
+## 3. Poze pentru articole și piese
+
+- fișierele se copiază în `%APPDATA%o.atelier.inventar\imagini\`, cu nume generat;
+  în baza de date se ține doar numele
+- **se redimensionează la import** (max ~1200 px). O poză de telefon are 4 MB; 200 de
+  poze nereduse ar însemna aproape un gigabyte
+- coloană `image` pe `item_types` și pe `parts`
+
+**Atenție, un lucru care trebuie decis:** copia de siguranță de acum folosește
+`VACUUM INTO`, care salvează **doar baza de date**. Pozele, fiind fișiere separate,
+**nu ar fi incluse**. Ori extindem backup-ul la o arhivă cu bază + imagini, ori se
+scrie limpede în interfață că pozele se salvează separat. Prima variantă e mai
+onestă; a doua e mai simplă.
+
+## 4. Finisaje alese
+
+- **modulul de producție se poate opri din Setări** — ai o singură înregistrare și
+  deja o alertă „4 zile nenotate". Dacă nu-l folosești, să nu devină zgomot.
+- **installer complet în română** (fișier de limbă propriu pentru mesajele Tauri)
+- **captură de ecran în README**
+
+## Ce am observat și NU intră, dacă nu ceri
+
+- **Locația: 0 din 270 de bucăți.** Bănuiesc că motivul e că locația stă pe *bucată*,
+  iar tu ai 59 de freze identice în același sertar — ar însemna 59 de completări
+  pentru o informație. Ar avea mai mult sens pe *tip*.
+- **Ecran de mentenanță.** `maintenance_plans` n-are interfață, deci regula de alertă
+  calendaristică din motor nu se poate declanșa niciodată. Explică cele trei task-uri
+  aproape identice despre axa a 4-a de la AMAN.
+- **Fișa unei scule cu 59 de bucăți** afișează toate cele 59 de rânduri deodată.
+- **Pornirea automată e oprită**, deci motorul rulează doar cât ții fereastra deschisă.
+
+## Despre numărul versiunii
+
+1.0.2 înseamnă, prin convenție, doar reparații. Aici adăugăm funcții, deci ar fi
+**1.1.0**. Cum ai rezervat „1.1" pentru versiunea de telefon, propun: **acesta devine
+1.1.0**, iar telefonul — care oricum schimbă arhitectura din local în client-server —
+devine **2.0.0**. Se potrivește și cu convenția, și cu realitatea. Dacă preferi să
+rămână 1.0.2, rămâne; e numerotarea ta.
