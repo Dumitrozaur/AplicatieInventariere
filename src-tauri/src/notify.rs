@@ -1,5 +1,8 @@
 use tauri::{AppHandle, Runtime};
 
+#[cfg(windows)]
+use crate::jurnal;
+
 /// Ce butoane primeste notificarea si ce fac ele.
 pub enum Actiune {
     /// Alerta obisnuita: „Amână o oră" + „Deschide".
@@ -88,7 +91,7 @@ fn trateaza<R: Runtime>(app: &AppHandle<R>, arg: Option<&str>) {
         let h = app.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(e) = amana_alerta(&h, id).await {
-                eprintln!("[notificare] amânarea a eșuat: {e}");
+                jurnal::scrie("notificare", &format!("amanarea a esuat: {e}"));
             }
         });
         return;
@@ -99,7 +102,7 @@ fn trateaza<R: Runtime>(app: &AppHandle<R>, arg: Option<&str>) {
         let h = app.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(e) = marcheaza_nimic_produs(&h, &zi).await {
-                eprintln!("[notificare] închiderea zilei a eșuat: {e}");
+                jurnal::scrie("notificare", &format!("inchiderea zilei a esuat: {e}"));
             }
         });
     }

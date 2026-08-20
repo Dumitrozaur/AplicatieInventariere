@@ -1,6 +1,7 @@
 mod alerts;
 mod backup;
 mod db;
+mod jurnal;
 mod notify;
 mod productie;
 mod scheduler;
@@ -60,7 +61,7 @@ pub fn arata_fereastra<R: Runtime>(app: &AppHandle<R>, ruta: Option<&str>) {
         .build()
     {
         Ok(w) => leaga_inchiderea(app, &w),
-        Err(e) => eprintln!("[fereastra] nu am putut construi fereastra: {e}"),
+        Err(e) => jurnal::scrie("fereastra", &format!("nu am putut construi fereastra: {e}")),
     }
 }
 
@@ -147,12 +148,26 @@ pub fn run() {
             backup::deschide_folder_backup,
             backup::cale_backup,
             backup::exporta_fisier,
+            jurnal::jurnal_citeste,
+            jurnal::jurnal_deschide,
+            jurnal::jurnal_cale,
             productie::productie_adauga,
             productie::productie_sterge,
             productie::productie_cantitate
         ])
         .setup(|app| {
             let handle = app.handle().clone();
+
+            // Jurnalul se initializeaza PRIMUL: tot ce urmeaza trebuie sa poata
+            // lasa o urma, inclusiv o eroare din pornirea propriu-zisa.
+            if let Ok(dir) = handle.path().app_config_dir() {
+                jurnal::initializeaza(dir);
+            }
+            jurnal::prinde_panicile();
+            jurnal::scrie(
+                "aplicatie",
+                &format!("pornita, versiunea {}", handle.package_info().version),
+            );
 
             #[cfg(desktop)]
             {
@@ -166,7 +181,7 @@ pub fn run() {
             }
 
             if let Err(e) = tray::creeaza(&handle) {
-                eprintln!("[tray] {e}");
+                jurnal::scrie("tray", &e);
             }
 
             let ascuns = std::env::args().any(|a| a == "--hidden");

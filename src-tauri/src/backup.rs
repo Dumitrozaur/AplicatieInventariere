@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Manager, Runtime};
 
 use crate::db;
+use crate::jurnal;
 
 /// Cate copii pastram. Una pe zi inseamna aproape doua saptamani de istoric.
 const PASTREAZA: usize = 14;
@@ -113,8 +114,8 @@ pub fn porneste<R: Runtime>(app: AppHandle<R>) {
         tokio::time::sleep(std::time::Duration::from_secs(25)).await;
         loop {
             match fa_backup(&app, false).await {
-                Ok(nume) => println!("[backup] {nume}"),
-                Err(e) => eprintln!("[backup] {e}"),
+                Ok(nume) => jurnal::scrie("backup", &format!("copie creata: {nume}")),
+                Err(e) => jurnal::scrie("backup", &format!("a esuat: {e}")),
             }
             tokio::time::sleep(std::time::Duration::from_secs(24 * 3600)).await;
         }

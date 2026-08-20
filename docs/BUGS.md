@@ -9,7 +9,7 @@ dacă bug-ul e rezolvat sau se dovedește că nu era un bug. Așa se poate spune
 | # | Titlu | Stare | Găsit | Reparat |
 |---|---|---|---|---|
 | [001](#001--cannot-start-a-transaction-within-a-transaction) | `cannot start a transaction within a transaction` la adăugarea de bucăți | **REZOLVAT** | 15.08.2026, v1.0.0 | v1.0.1 |
-| [002](#002--motorul-de-alerte-se-oprește-tăcut) | Motorul de alerte se oprește tăcut după câteva ore | DESCHIS | 20.08.2026, v1.0.1 | — |
+| [002](#002--motorul-de-alerte-rămâne-mult-în-urmă-după-ce-calculatorul-doarme) | Motorul de alerte rămâne mult în urmă după ce calculatorul doarme | **REZOLVAT** | 20.08.2026, v1.0.1 | v1.1.0 |
 
 ---
 
@@ -132,9 +132,9 @@ singură conexiune directă, nu pool-ul.
 
 ---
 
-## 002 · Motorul de alerte se oprește tăcut
+## 002 · Motorul de alerte rămâne mult în urmă după ce calculatorul doarme
 
-**Stare:** DESCHIS
+**Stare:** REZOLVAT în v1.1.0
 **Găsit:** 20 august 2026, versiunea 1.0.1
 **Unde:** procesul de fundal (`src-tauri/src/scheduler.rs`)
 **Severitate:** critică — anulează în tăcere funcția principală a aplicației
@@ -165,30 +165,59 @@ ar închide alerta la prima rulare.
 
 **Logica e corectă. Problema e că nu se mai execută.**
 
-### Ipoteze, neconfirmate încă
+### Cauza reală — și de ce toate cele trei ipoteze inițiale au fost greșite
 
-1. Bucla din `bucla_alerte` moare — o panică într-un task `tokio` omoară doar acel
-   task, tăcut, fără să oprească aplicația.
-2. `ruleaza_o_data` eșuează în mod repetat, iar eroarea se scrie pe `stderr`, care
-   e invizibil când aplicația e pornită normal, nu dintr-un terminal.
-3. Cele două bucle (intervalul și ora fixă) își deschid fiecare propriul pool și se
-   blochează reciproc pe scriere.
+Bănuisem o buclă moartă, o eroare repetată sau o blocare între cele două bucle.
+**Niciuna nu era.** Bucla n-a murit niciodată.
+
+Două observații au dus la răspuns:
+
+1. Alerta a fost până la urmă închisă — la **13:14:55**, adică la șase minute după
+   ce constatasem că „motorul nu mai rulează". Deci rula, dar **cu întârziere de
+   ore**, nu deloc.
+2. Jurnalul de sistem al Windows arată că mașina a intrat în **somn modern** de
+   șase ori în aceeași zi: 07:50→09:16, 10:10→10:33, 11:09→11:11, 11:38→11:38,
+   12:04→12:56.
+
+Ultima acțiune a motorului fusese la 07:42 — cu opt minute înainte de primul somn.
+
+**`tokio::time::sleep` măsoară timpul cât calculatorul e TREAZ.** Când Windows intră
+în somn modern, cronometrul se oprește odată cu el. Un „somn de 15 minute" pornit la
+07:42, pe un calculator care a dormit aproape toată dimineața, s-a terminat abia la
+13:14.
+
+Dovada indirectă era la vedere de la început și mi-a scăpat: **promptul de la ora
+15:00 a funcționat corect** în tot acest timp. Acolo scrisesem bucla să compare
+**ora reală** cu o țintă, nu să numere pe cronometru. Aceeași aplicație, două bucle,
+una corectă și una nu — diferența era exact metoda de măsurare a timpului.
 
 ### Defectul de fond, dincolo de cauză
 
 **Un motor care rulează în fundal fără niciun jurnal vizibil nu poate fi
-diagnosticat.** Acum, dacă se oprește, nu există nicio urmă: nici în interfață, nici
-într-un fișier. Asta trebuie reparat odată cu bug-ul, altfel următoarea oprire va fi
-la fel de greu de prins.
+diagnosticat.** Cauza reală s-a găsit abia după ce am pus cap la cap ora unei
+rezolvări cu jurnalul de somn al Windows-ului — o reconstituire care n-ar fi fost
+necesară dacă aplicația și-ar fi scris singură ce face. De aceea jurnalul s-a
+construit **înaintea** reparației, nu după.
 
-### Direcția de reparație
+### Cum a fost reparat
 
-1. **Jurnal pe disc** pentru procesul de fundal, plus un rând în Setări cu „ultima
-   verificare: acum X minute". Dacă valoarea aia îngheață, se vede imediat.
-2. **Bucla nu trebuie să poată muri**: fiecare rulare izolată, cu prinderea panicilor,
-   astfel încât o eroare să sară un ciclu, nu să oprească totul.
-3. **Reevaluare imediată după o schimbare relevantă** — completarea unui stoc, bifarea
-   unui task. Nu are sens să aștepți 15 minute ca aplicația să afle ce tocmai ai făcut.
+**1. Bucla se orientează după ceasul de perete, nu după cronometru.**
+Se trezește la fiecare 30 de secunde și compară ora reală cu o țintă. După trezirea
+calculatorului, primul pas observă că ținta a trecut și rulează imediat. Când
+detectează o pauză mai mare de două minute, o notează în jurnal — altfel un gol ar
+părea o oprire.
+
+**2. Jurnal pe disc pentru tot ce se întâmplă în fundal**, plus un rând în Setări cu
+starea motorului și ultima verificare. Nu mai există niciun mesaj scris pe un canal
+invizibil: alerte, prompt, backup, notificări, panici — toate lasă urmă.
+
+**3. Bucla nu mai poate muri.** Fiecare rulare pleacă într-un task copil, iar bucla
+îi așteaptă rezultatul: o panică e prinsă, scrisă în jurnal, și ciclul următor se
+execută normal. Plus un cârlig global care scrie orice panică din aplicație.
+
+**4. Reevaluare imediată după o schimbare relevantă** — completare de stoc, bifare de
+task, marcare ca reascuțită, notarea producției. Chiar și cu motorul sănătos, nu are
+sens să aștepți un sfert de oră ca aplicația să afle ce ai făcut sub ochii ei.
 
 ### Ocolire până la reparație
 

@@ -97,6 +97,25 @@ export function verificaAcum(): Promise<number> {
 	return invoke<number>('verifica_acum');
 }
 
+/**
+ * Reevaluare imediată după o acțiune care poate închide o alertă — completarea
+ * unui stoc, bifarea unui task, marcarea unei scule ca reascuțită.
+ *
+ * Fără asta, aplicația află abia la următorul ciclu, adică până la un sfert de
+ * oră mai târziu; până atunci arată o alertă despre o problemă deja rezolvată,
+ * ceea ce o face să pară stricată chiar și când funcționează.
+ *
+ * Nu aruncă niciodată: dacă motorul nu răspunde, acțiunea utilizatorului a
+ * reușit oricum, iar alerta se va închide la ciclul următor.
+ */
+export async function reevalueaza(): Promise<void> {
+	try {
+		await verificaAcum();
+	} catch {
+		// reevaluarea e un bonus, nu o condiție a acțiunii
+	}
+}
+
 /** Reîmprospătează numărul de pe iconița din bara de sistem. */
 export function reimprospateazaBadge(): Promise<number> {
 	return invoke<number>('reimprospateaza_badge');

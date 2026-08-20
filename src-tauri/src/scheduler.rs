@@ -4,6 +4,7 @@ use tauri::{AppHandle, Runtime};
 
 use crate::alerts;
 use crate::db;
+use crate::jurnal;
 use crate::notify;
 use crate::tray;
 
@@ -61,16 +62,87 @@ async fn ruleaza_o_data<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     Ok(())
 }
 
+/// Retine momentul ultimei verificari reusite, ca sa poata fi aratat in Setari.
+///
+/// Daca valoarea asta ingheata, se vede imediat ca motorul s-a oprit — exact
+/// semnalul care lipsea cand a aparut bug-ul 002.
+async fn noteaza_verificarea<R: Runtime>(app: &AppHandle<R>) {
+    let Ok(pool) = db::open_pool(app).await else {
+        return;
+    };
+    let acum = alerts::acum();
+    let _ = sqlx::query(
+        "INSERT INTO settings (key, value) VALUES ('ultima_verificare', ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(&acum)
+    .execute(&pool)
+    .await;
+    pool.close().await;
+}
+
+/// Cat de des se trezeste bucla ca sa se uite la ceas.
+///
+/// Nu e intervalul dintre verificari — e doar pasul cu care verificam daca a
+/// venit momentul. Vezi comentariul de la `bucla_alerte`.
+const PAS_SECUNDE: u64 = 30;
+
 /// Bucla obisnuita: reevalueaza tot, la intervalul din setari.
+///
+/// **Se orienteaza dupa ceasul de perete, nu dupa un cronometru** — asta a fost
+/// cauza reala a bug-ului 002. `tokio::time::sleep` masoara timpul cat
+/// calculatorul e TREAZ; cand Windows intra in somn modern, cronometrul se
+/// opreste odata cu el. Un „somn de 15 minute" pornit la 07:42 pe un calculator
+/// care a dormit toata dimineata s-a terminat abia la 13:14. Bucla n-a murit
+/// niciodata, dar utilizatorul a vazut o alerta invechita ore in sir.
+///
+/// Solutia: pasi scurti, iar decizia „a venit momentul?" se ia comparand ora
+/// reala cu o tinta. Dupa trezire, primul pas observa ca tinta a trecut si
+/// ruleaza imediat. Aceeasi metoda o foloseste si bucla promptului de la ora
+/// fixa — de aceea aceea a functionat corect cat timp asta ramanea in urma.
+///
+/// A doua masura: fiecare rulare pleaca intr-un task copil, iar bucla ii asteapta
+/// rezultatul. O panica intr-un task `tokio` omoara doar acel task, in tacere;
+/// asa, e prinsa, scrisa in jurnal, si bucla merge mai departe.
 async fn bucla_alerte<R: Runtime>(app: AppHandle<R>) {
     // Un mic ragaz la pornire: daca aplicatia tocmai s-a deschis, lasam
     // interfata sa creeze baza si sa ruleze migrarile.
     tokio::time::sleep(Duration::from_secs(8)).await;
+    jurnal::scrie("alerte", "bucla a pornit");
+
+    let mut ciclu: u64 = 0;
+    let mut tinta = Local::now();
 
     loop {
-        if let Err(e) = ruleaza_o_data(&app).await {
-            // Nu e neaparat o problema: la prima pornire baza inca nu exista.
-            eprintln!("[alerte] {e}");
+        let acum = Local::now();
+        if acum < tinta {
+            tokio::time::sleep(Duration::from_secs(PAS_SECUNDE)).await;
+            continue;
+        }
+
+        // Daca am ajuns mult dupa tinta, calculatorul a dormit. Nu e o eroare,
+        // dar merita notat: altfel un gol in jurnal pare o oprire.
+        let intarziere = (acum - tinta).num_minutes();
+        if ciclu > 0 && intarziere >= 2 {
+            jurnal::scrie(
+                "alerte",
+                &format!("reluare dupa {intarziere} min de pauza (probabil somnul sistemului)"),
+            );
+        }
+
+        ciclu += 1;
+        let copie = app.clone();
+        let rezultat =
+            tauri::async_runtime::spawn(async move { ruleaza_o_data(&copie).await }).await;
+
+        match rezultat {
+            Ok(Ok(())) => noteaza_verificarea(&app).await,
+            // La prima pornire baza inca nu exista: e o eroare asteptata.
+            Ok(Err(e)) => jurnal::scrie("alerte", &format!("ciclul {ciclu} a esuat: {e}")),
+            Err(e) => jurnal::scrie(
+                "alerte",
+                &format!("ciclul {ciclu} A PANICAT ({e}) — bucla continua"),
+            ),
         }
 
         // Intervalul se citeste de fiecare data, ca o schimbare din Setari sa
@@ -84,7 +156,11 @@ async fn bucla_alerte<R: Runtime>(app: AppHandle<R>) {
             Err(_) => 15,
         };
 
-        tokio::time::sleep(Duration::from_secs((minute * 60) as u64)).await;
+        tinta = Local::now() + ChronoDur::minutes(minute);
+        jurnal::scrie(
+            "alerte",
+            &format!("ciclul {ciclu} incheiat; urmatorul la {}", tinta.format("%H:%M")),
+        );
     }
 }
 
@@ -133,8 +209,14 @@ async fn bucla_prompt<R: Runtime>(app: AppHandle<R>) {
         tokio::time::sleep(Duration::from_millis(pas)).await;
 
         if Local::now() >= tinta {
-            if let Err(e) = ruleaza_o_data(&app).await {
-                eprintln!("[prompt] {e}");
+            jurnal::scrie("prompt", "a sunat ora stabilita");
+            // acelasi tratament ca la bucla de alerte: o panica nu are voie sa
+            // opreasca promptul zilnic pentru tot restul sesiunii
+            let copie = app.clone();
+            match tauri::async_runtime::spawn(async move { ruleaza_o_data(&copie).await }).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => jurnal::scrie("prompt", &format!("a esuat: {e}")),
+                Err(e) => jurnal::scrie("prompt", &format!("A PANICAT ({e}) — bucla continua")),
             }
             // ca sa nu resune de mai multe ori in acelasi minut
             tokio::time::sleep(Duration::from_secs(61)).await;
@@ -143,6 +225,7 @@ async fn bucla_prompt<R: Runtime>(app: AppHandle<R>) {
 }
 
 pub fn porneste<R: Runtime>(app: AppHandle<R>) {
+    jurnal::scrie("scheduler", "pornesc buclele de fundal");
     let a = app.clone();
     tauri::async_runtime::spawn(async move { bucla_alerte(a).await });
 
@@ -153,7 +236,9 @@ pub fn porneste<R: Runtime>(app: AppHandle<R>) {
 /// Rulare la cerere, din interfata (butonul „Verifică acum" din Alerte).
 #[tauri::command]
 pub async fn verifica_acum(app: AppHandle) -> Result<i64, String> {
+    jurnal::scrie("alerte", "verificare ceruta din interfata");
     ruleaza_o_data(&app).await?;
+    noteaza_verificarea(&app).await;
     let pool = db::open_pool(&app).await?;
     let n = alerts::numar_active(&pool).await;
     pool.close().await;

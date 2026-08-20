@@ -18,6 +18,7 @@
 		type UnitOptiune,
 		type ZiSumar
 	} from '$lib/productie';
+	import { reevalueaza } from '$lib/alerte';
 	import { culoare } from '$lib/paleta';
 	import { today, type ProductionDay } from '$lib/types';
 
@@ -135,6 +136,8 @@
 			cantitate = null;
 			observatie = '';
 			await incarcaZi();
+			// ziua tocmai a fost notată: promptul nu mai are motiv
+			await reevalueaza();
 			await tick();
 			inputPiesa?.focus();
 		} catch (err) {
@@ -148,6 +151,7 @@
 		await marcheazaZiua(data, 'nimic_produs');
 		anunta('Ziua a fost închisă. Nu vei mai fi întrebat de ea.');
 		await incarcaZi();
+		await reevalueaza();
 	}
 
 	async function redeschide() {

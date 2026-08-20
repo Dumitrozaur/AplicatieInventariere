@@ -3,6 +3,15 @@
 	import Button from '../../components/Button.svelte';
 	import { getSetting, setSetting } from '$lib/db';
 	import {
+		evalueaza,
+		jurnalCale,
+		jurnalCiteste,
+		jurnalDeschide,
+		ultimaVerificare,
+		type Diagnostic
+	} from '$lib/diagnostic';
+	import { verificaAcum } from '$lib/alerte';
+	import {
 		categoryUsage,
 		createCategory,
 		listCategories,
@@ -70,6 +79,42 @@
 	}
 
 	// backup
+	// starea motorului de fundal (vezi bug 002)
+	let diag = $state<Diagnostic | null>(null);
+	let jurnal = $state<string[]>([]);
+	let caleJurnal = $state('');
+	let aratJurnal = $state(false);
+	let verific = $state(false);
+
+	async function incarcaDiagnostic() {
+		try {
+			const [moment, cale] = await Promise.all([ultimaVerificare(), jurnalCale()]);
+			caleJurnal = cale;
+			diag = evalueaza(moment, intervalMin);
+			if (aratJurnal) jurnal = await jurnalCiteste(150);
+		} catch {
+			// diagnosticul nu are voie sa strice restul ecranului
+		}
+	}
+
+	async function verificaMotorul() {
+		verific = true;
+		try {
+			const n = await verificaAcum();
+			anunta(n === 0 ? 'Verificat. Nimic de rezolvat.' : `Verificat. ${n} alerte active.`);
+			await incarcaDiagnostic();
+		} catch (e) {
+			eroare = `Verificarea a eșuat: ${e instanceof Error ? e.message : String(e)}`;
+		} finally {
+			verific = false;
+		}
+	}
+
+	async function comutaJurnal() {
+		aratJurnal = !aratJurnal;
+		if (aratJurnal) jurnal = await jurnalCiteste(150);
+	}
+
 	let copii = $state<{ nume: string; marime_kb: number }[]>([]);
 	let caleBackup = $state('');
 	let facBackup = $state(false);
@@ -140,28 +185,38 @@
 		}
 	}
 
-	onMount(async () => {
-		tema = (await getSetting('tema', 'sistem')) as typeof tema;
+	// `onMount` nu poate fi si `async`, si sa intoarca o functie de curatare:
+	// treaba asincrona se face inauntru, iar curatarea se intoarce imediat.
+	onMount(() => {
+		(async () => {
+			tema = (await getSetting('tema', 'sistem')) as typeof tema;
 
-		promptActiv = (await getSetting('productie_prompt_activ', '1')) === '1';
-		oraPrompt = (await getSetting('productie_ora_prompt', '15:00')).slice(0, 5);
-		zileActive = (await getSetting('productie_zile_active', '1,2,3,4,5'))
-			.split(',')
-			.map((z) => z.trim())
-			.filter(Boolean);
-		pragUzura = Math.round(Number(await getSetting('uzura_prag_avertizare', '0.8')) * 100) || 80;
-		zileTask = Number(await getSetting('task_avertizare_zile', '3')) || 3;
-		intervalMin = Number(await getSetting('alerte_interval_minute', '15')) || 15;
+			promptActiv = (await getSetting('productie_prompt_activ', '1')) === '1';
+			oraPrompt = (await getSetting('productie_ora_prompt', '15:00')).slice(0, 5);
+			zileActive = (await getSetting('productie_zile_active', '1,2,3,4,5'))
+				.split(',')
+				.map((z) => z.trim())
+				.filter(Boolean);
+			pragUzura = Math.round(Number(await getSetting('uzura_prag_avertizare', '0.8')) * 100) || 80;
+			zileTask = Number(await getSetting('task_avertizare_zile', '3')) || 3;
+			intervalMin = Number(await getSetting('alerte_interval_minute', '15')) || 15;
 
-		try {
-			const { isEnabled } = await import('@tauri-apps/plugin-autostart');
-			autostartPornit = await isEnabled();
-		} catch {
-			autostartMerge = false;
-		}
+			try {
+				const { isEnabled } = await import('@tauri-apps/plugin-autostart');
+				autostartPornit = await isEnabled();
+			} catch {
+				autostartMerge = false;
+			}
 
-		await incarca();
-		await incarcaBackup();
+			await incarca();
+			await incarcaBackup();
+			await incarcaDiagnostic();
+		})();
+
+		// cat timp ecranul e deschis, cifra trebuie sa fie vie: altfel n-ai cum
+		// sa observi ca motorul tocmai s-a oprit
+		const ceas = setInterval(incarcaDiagnostic, 30_000);
+		return () => clearInterval(ceas);
 	});
 
 	function anunta(t: string) {
@@ -366,6 +421,48 @@
 	<div class="salveaza">
 		<Button variant="primary" onclick={salveazaAvertizari}>Salvează avertizările</Button>
 	</div>
+</section>
+
+<section class="panou">
+	<h2>Starea motorului de fundal</h2>
+	<p class="nota sus">
+		Motorul verifică singur, la intervalul de mai sus, dacă a apărut ceva de rezolvat.
+		Rândul de mai jos arată dacă chiar rulează — dacă îngheață, s-a oprit.
+	</p>
+
+	{#if diag}
+		<div class="stare-motor {diag.stare}">
+			<span class="sm-semn" aria-hidden="true">
+				{diag.stare === 'oprit' ? '✕' : diag.stare === 'intarziat' ? '▲' : diag.stare === 'bine' ? '●' : '○'}
+			</span>
+			<span class="sm-text">{diag.text}</span>
+			<span class="sm-butoane">
+				<Button size="sm" onclick={verificaMotorul} loading={verific}>Verifică acum</Button>
+			</span>
+		</div>
+	{/if}
+
+	<div class="jurnal-cap">
+		<Button size="sm" variant="ghost" onclick={comutaJurnal}>
+			{aratJurnal ? 'Ascunde jurnalul' : 'Vezi jurnalul'}
+		</Button>
+		{#if caleJurnal}
+			<Button size="sm" variant="ghost" onclick={jurnalDeschide}>Deschide fișierul</Button>
+		{/if}
+	</div>
+
+	{#if aratJurnal}
+		{#if jurnal.length === 0}
+			<p class="gol">Jurnalul e gol.</p>
+		{:else}
+			<ul class="jurnal" data-selectable>
+				{#each jurnal as linie, i (i)}
+					<li class:panica={linie.includes('PANICA')}>{linie}</li>
+				{/each}
+			</ul>
+		{/if}
+		{#if caleJurnal}<p class="cale" data-selectable>{caleJurnal}</p>{/if}
+	{/if}
 </section>
 
 <section class="panou">
@@ -752,6 +849,80 @@
 
 	.salveaza {
 		padding-top: var(--sp-4);
+	}
+
+	/* --- starea motorului --- */
+
+	.stare-motor {
+		display: flex;
+		align-items: center;
+		gap: var(--sp-3);
+		padding: var(--sp-3);
+		border: 1px solid var(--c-border);
+		border-radius: var(--r-md);
+		background: var(--c-surface-2);
+	}
+
+	.sm-semn {
+		font-size: 11px;
+		flex: none;
+	}
+
+	.bine .sm-semn {
+		color: var(--c-success);
+	}
+	.intarziat .sm-semn {
+		color: var(--c-warn);
+	}
+	.oprit .sm-semn {
+		color: var(--c-danger);
+	}
+	.necunoscuta .sm-semn {
+		color: var(--c-text-faint);
+	}
+
+	.sm-text {
+		flex: 1;
+		font-size: var(--fs-sm);
+	}
+
+	.oprit .sm-text {
+		color: var(--c-danger);
+		font-weight: var(--fw-medium);
+	}
+
+	.intarziat .sm-text {
+		color: var(--c-warn);
+	}
+
+	.sm-butoane {
+		flex: none;
+	}
+
+	.jurnal-cap {
+		display: flex;
+		gap: var(--sp-2);
+		margin-top: var(--sp-3);
+	}
+
+	.jurnal {
+		list-style: none;
+		margin: var(--sp-3) 0 0;
+		padding: var(--sp-2);
+		border: 1px solid var(--c-border);
+		border-radius: var(--r-md);
+		background: var(--c-bg);
+		max-height: 320px;
+		overflow-y: auto;
+		font-family: var(--font-mono);
+		font-size: 11px;
+		line-height: 1.7;
+		color: var(--c-text-muted);
+	}
+
+	.jurnal li.panica {
+		color: var(--c-danger);
+		font-weight: var(--fw-semibold);
 	}
 
 	/* --- copii de siguranta --- */

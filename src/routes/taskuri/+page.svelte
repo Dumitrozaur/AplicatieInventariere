@@ -23,6 +23,7 @@
 		type TaskRow,
 		type Urgenta
 	} from '$lib/taskuri';
+	import { reevalueaza } from '$lib/alerte';
 	import { today, TASK_PRIORITY_LABEL, type TaskPriority } from '$lib/types';
 
 	const GRUPE: Urgenta[] = ['depasit', 'azi', 'saptamana', 'mai_tarziu', 'fara_termen'];
@@ -122,6 +123,9 @@
 				: `„${t.title}" e făcut.`
 		);
 		await incarca();
+		// termenul bifat nu mai e scadent: alerta lui trebuie să dispară acum,
+		// nu peste un sfert de oră
+		await reevalueaza();
 	}
 
 	async function redeschide(t: TaskRow) {

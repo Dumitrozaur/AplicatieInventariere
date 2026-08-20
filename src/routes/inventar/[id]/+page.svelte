@@ -20,6 +20,7 @@
 		type ItemTypeRow
 	} from '$lib/inventar';
 	import { addUsage, deleteUsage, listUsage, type UsageRow } from '$lib/productie';
+	import { reevalueaza } from '$lib/alerte';
 	import { parseAttributes, UNIT_STATUS_LABEL, type ItemUnit, type UnitStatus } from '$lib/types';
 
 	let articol = $state<ItemTypeRow | null>(null);
@@ -101,12 +102,15 @@
 	async function schimbaStare(u: ItemUnit, stare: UnitStatus) {
 		await setUnitStatus(u.id, stare);
 		await incarca();
+		// o sculă trimisă la reascuțit sau casată iese din regula de uzură
+		await reevalueaza();
 	}
 
 	async function reascutit(u: ItemUnit) {
 		await markReground(u.id);
 		anunta(`${u.label}: contorul a repornit de la zero.`);
 		await incarca();
+		await reevalueaza();
 	}
 
 	async function stergeBucata(u: ItemUnit) {
@@ -133,6 +137,8 @@
 			anunta('Stoc actualizat.');
 			stocDelta = null;
 			await incarca();
+			// stocul tocmai s-a schimbat: poate a disparut motivul unei alerte
+			await reevalueaza();
 		} catch (err) {
 			eroare = err instanceof Error ? err.message : String(err);
 		} finally {
