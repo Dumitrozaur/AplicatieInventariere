@@ -1041,7 +1041,7 @@ Lucrurile astea se vad doar folosind aplicatia, si vor face 1.1 mai bun:
 
 ---
 
-# Planul pentru 1.0.2
+# Planul pentru 1.1.0
 
 *Scris pe 20 august 2026, după trei săptămâni de folosire reală. Prioritățile nu vin
 dintr-o listă de dorințe, ci din ce arată baza de date: 24 de tipuri, 270 de bucăți
@@ -1102,11 +1102,18 @@ cantității funcționează deja pentru N scule — filtrează după înregistra
   poze nereduse ar însemna aproape un gigabyte
 - coloană `image` pe `item_types` și pe `parts`
 
-**Atenție, un lucru care trebuie decis:** copia de siguranță de acum folosește
-`VACUUM INTO`, care salvează **doar baza de date**. Pozele, fiind fișiere separate,
-**nu ar fi incluse**. Ori extindem backup-ul la o arhivă cu bază + imagini, ori se
-scrie limpede în interfață că pozele se salvează separat. Prima variantă e mai
-onestă; a doua e mai simplă.
+**Decis: copia de siguranță devine o arhivă.** Backup-ul de acum folosește
+`VACUUM INTO`, care salvează **doar baza de date** — pozele, fiind fișiere separate,
+ar rămâne pe dinafară. O copie care acoperă jumătate din date e mai periculoasă decât
+lipsa ei, fiindcă îți dă încredere nejustificată.
+
+Deci: baza se exportă în continuare cu `VACUUM INTO` (instantaneu consistent), apoi
+ea împreună cu folderul de imagini intră într-o singură arhivă `.zip` datată.
+Rotația rămâne la 14 copii. Restaurarea redevine o singură operație.
+
+*Consecință de urmărit:* copiile cresc odată cu numărul de poze. Dacă ajung
+supărător de mari, se poate trece la „arhivă completă săptămânal, doar baza zilnic"
+— dar nu complicăm până nu e cazul.
 
 ## 4. Finisaje alese
 
@@ -1126,10 +1133,16 @@ onestă; a doua e mai simplă.
 - **Fișa unei scule cu 59 de bucăți** afișează toate cele 59 de rânduri deodată.
 - **Pornirea automată e oprită**, deci motorul rulează doar cât ții fereastra deschisă.
 
-## Despre numărul versiunii
+## Numărul versiunii — decis
 
-1.0.2 înseamnă, prin convenție, doar reparații. Aici adăugăm funcții, deci ar fi
-**1.1.0**. Cum ai rezervat „1.1" pentru versiunea de telefon, propun: **acesta devine
-1.1.0**, iar telefonul — care oricum schimbă arhitectura din local în client-server —
-devine **2.0.0**. Se potrivește și cu convenția, și cu realitatea. Dacă preferi să
-rămână 1.0.2, rămâne; e numerotarea ta.
+**Această actualizare devine 1.1.0**, fiindcă adaugă funcții, nu doar repară.
+**Versiunea de telefon devine 2.0.0**: schimbă arhitectura din aplicație locală în
+client-server, ceea ce e o schimbare majoră în orice accepțiune.
+
+Regula, pe scurt, ca să nu mai fie nevoie de discuție data viitoare:
+
+| Se schimbă | Exemplu din proiectul ăsta | Versiune |
+|---|---|---|
+| Doar reparații | bug 001, tranzacțiile | 1.0.0 → 1.0.1 |
+| Funcții noi, compatibile | linkuri, poze, mai multe scule | 1.0.1 → **1.1.0** |
+| Schimbare de fond | baza mutată pe server, clienți multipli | 1.1.0 → **2.0.0** |
