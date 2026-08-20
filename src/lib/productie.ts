@@ -80,13 +80,16 @@ export interface PartRow extends Part {
 	category_color: string | null;
 	/** cate bucati s-au produs vreodata — arata daca piesa mai e in uz */
 	total_produs: number;
+	/** cate scule cere reteta piesei */
+	scule_necesare: number;
 }
 
 const PART_SELECT = `
 	SELECT p.*,
 	       pc.name  AS category_name,
 	       pc.color AS category_color,
-	       COALESCE((SELECT SUM(pl.qty) FROM production_log pl WHERE pl.part_id = p.id), 0) AS total_produs
+	       COALESCE((SELECT SUM(pl.qty) FROM production_log pl WHERE pl.part_id = p.id), 0) AS total_produs,
+	       (SELECT COUNT(*) FROM part_tools pt WHERE pt.part_id = p.id) AS scule_necesare
 	FROM parts p
 	JOIN part_categories pc ON pc.id = p.category_id
 `;
@@ -179,6 +182,118 @@ export async function removePart(id: number): Promise<'sters' | 'arhivat'> {
 }
 
 // ---------------------------------------------------------------------------
+//  Sculele unei piese — "reteta"
+// ---------------------------------------------------------------------------
+
+/**
+ * De ce reteta pastreaza TIPURI de scula si nu bucati fizice.
+ *
+ * O bucata se uzeaza, se reascute, se casa si e inlocuita cu alta. Daca reteta ar
+ * arata spre bucata #3, la casarea ei reteta ar ramane sa arate spre o scula
+ * moarta — si ar trebui rescrisa la fiecare inlocuire. Tipul de scula, in schimb,
+ * nu se schimba: piesa se prelucreaza in continuare cu "freza 6 mm, 3 taisuri",
+ * indiferent care exemplar e montat azi.
+ *
+ * Bucata concreta se alege la notarea productiei, iar formularul propune de la
+ * sine exemplarul aflat in uz.
+ */
+
+export interface SculaPiesa {
+	id: number;
+	part_id: number;
+	item_type_id: number;
+	ordine: number;
+	/** codul si denumirea tipului de scula, pentru afisare */
+	code: string;
+	name: string;
+}
+
+export function listPartTools(partId: number): Promise<SculaPiesa[]> {
+	return select<SculaPiesa>(
+		`SELECT pt.id, pt.part_id, pt.item_type_id, pt.ordine, t.code, t.name
+		 FROM part_tools pt
+		 JOIN item_types t ON t.id = pt.item_type_id
+		 WHERE pt.part_id = $1
+		 ORDER BY pt.ordine, t.code`,
+		[partId]
+	);
+}
+
+/**
+ * Inlocuieste reteta unei piese.
+ *
+ * Stergem tot si rescriem, in loc sa calculam diferentele: reteta are trei-patru
+ * randuri, iar `part_tools` nu e referita de nimeni — nu se pierde istoric.
+ * Productia deja notata isi tine sculele in `usage_log`, complet separat.
+ */
+export async function setPartTools(partId: number, typeIds: number[]): Promise<void> {
+	await execute('DELETE FROM part_tools WHERE part_id = $1', [partId]);
+	// pastram doar prima aparitie: constrangerea UNIQUE ar respinge duplicatele,
+	// iar o eroare SQL pentru ceva atat de banal ar fi nepoliticoasa
+	const unice = [...new Set(typeIds)];
+	for (let i = 0; i < unice.length; i++) {
+		await execute('INSERT INTO part_tools (part_id, item_type_id, ordine) VALUES ($1,$2,$3)', [
+			partId,
+			unice[i],
+			i
+		]);
+	}
+}
+
+export interface TipSculaOptiune {
+	id: number;
+	code: string;
+	name: string;
+	/** cate bucati folosibile exista — 0 inseamna ca reteta n-are ce propune */
+	bucati: number;
+}
+
+/** Tipurile de scula care pot intra intr-o reteta: cele cu contor de piese. */
+export function listToolTypeOptions(): Promise<TipSculaOptiune[]> {
+	return select<TipSculaOptiune>(
+		`SELECT t.id, t.code, t.name,
+		        (SELECT COUNT(*) FROM item_units u
+		          WHERE u.item_type_id = t.id AND u.status NOT IN ('casat', 'in_reparatie')) AS bucati
+		 FROM item_types t
+		 JOIN categories c ON c.id = t.category_id
+		 WHERE c.meter_kind = 'pieces' AND t.archived = 0
+		 ORDER BY t.code`
+	);
+}
+
+/**
+ * Pentru fiecare tip de scula, bucata pe care formularul o propune singur.
+ *
+ * Ordinea preferintei: intai ce e IN UZ (aia e montata acum), apoi ce e nou, apoi
+ * restul. Bucatile casate sau in reparatie nu intra deloc in discutie — n-are sens
+ * sa raportezi productie facuta cu o scula scoasa din atelier.
+ */
+export async function bucatiSugerate(typeIds: number[]): Promise<Map<number, UnitOptiune>> {
+	const harta = new Map<number, UnitOptiune>();
+	if (typeIds.length === 0) return harta;
+
+	const locuri = typeIds.map((_, i) => `$${i + 1}`).join(',');
+	const randuri = await select<UnitOptiune & { item_type_id: number }>(
+		`SELECT u.id, u.label, u.item_type_id, t.name AS item_name, c.id AS category_id
+		 FROM item_units u
+		 JOIN item_types t ON t.id = u.item_type_id
+		 JOIN categories c ON c.id = t.category_id
+		 WHERE u.item_type_id IN (${locuri})
+		   AND u.status NOT IN ('casat', 'in_reparatie')
+		 ORDER BY u.item_type_id,
+		          CASE u.status WHEN 'in_uz' THEN 0 WHEN 'nou' THEN 1 WHEN 'uzat' THEN 2 ELSE 3 END,
+		          u.id`,
+		typeIds
+	);
+
+	// primul rand pentru fiecare tip castiga — ORDER BY de mai sus l-a pus in fata
+	for (const r of randuri) {
+		if (!harta.has(r.item_type_id)) harta.set(r.item_type_id, r);
+	}
+	return harta;
+}
+
+// ---------------------------------------------------------------------------
 //  Jurnalul de productie
 // ---------------------------------------------------------------------------
 
@@ -194,26 +309,28 @@ export interface ProductionRow {
 	qty: number;
 	machine_unit_id: number | null;
 	machine_label: string | null;
-	tool_unit_id: number | null;
-	tool_label: string | null;
+	/** etichetele tuturor sculelor folosite, separate prin virgula; null daca n-a fost niciuna */
+	tool_labels: string | null;
 	note: string | null;
 }
 
 const PROD_SELECT = `
 	SELECT pl.id, pl.prod_date, pl.part_id, pl.qty, pl.note,
-	       pl.machine_unit_id, pl.tool_unit_id,
+	       pl.machine_unit_id,
 	       p.code  AS part_code,
 	       p.name  AS part_name,
 	       p.unit  AS part_unit,
 	       pc.name  AS category_name,
 	       pc.color AS category_color,
 	       mu.label AS machine_label,
-	       tu.label AS tool_label
+	       (SELECT GROUP_CONCAT(su.label, ', ')
+	          FROM usage_log ul
+	          JOIN item_units su ON su.id = ul.unit_id
+	         WHERE ul.source = 'productie' AND ul.source_id = pl.id) AS tool_labels
 	FROM production_log pl
 	JOIN parts p            ON p.id  = pl.part_id
 	JOIN part_categories pc ON pc.id = p.category_id
 	LEFT JOIN item_units mu ON mu.id = pl.machine_unit_id
-	LEFT JOIN item_units tu ON tu.id = pl.tool_unit_id
 `;
 
 export function listProductionForDate(date: string): Promise<ProductionRow[]> {
@@ -225,7 +342,8 @@ export interface ProductionInput {
 	part_id: number;
 	qty: number;
 	machine_unit_id?: number | null;
-	tool_unit_id?: number | null;
+	/** bucatile fizice de scula folosite; fiecare isi primeste randul de utilizare */
+	tool_unit_ids?: number[];
 	note?: string | null;
 }
 
@@ -243,7 +361,7 @@ export async function addProduction(input: ProductionInput): Promise<number> {
 		partId: input.part_id,
 		qty: input.qty,
 		machineUnitId: input.machine_unit_id ?? null,
-		toolUnitId: input.tool_unit_id ?? null,
+		toolUnitIds: input.tool_unit_ids ?? [],
 		note: input.note || null
 	});
 }

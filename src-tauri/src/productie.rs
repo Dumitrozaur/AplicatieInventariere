@@ -26,9 +26,15 @@ fn eroare(context: &str, e: sqlx::Error) -> String {
 
 /// Adauga o inregistrare de productie.
 ///
-/// Daca s-a spus cu ce scula s-a lucrat, genereaza si randul de utilizare care
-/// misca contorul de uzura. Marcheaza ziua ca notata, ca promptul de la ora fixa
-/// sa nu mai intrebe de ea.
+/// Pentru fiecare scula folosita genereaza cate un rand de utilizare, care misca
+/// contorul de uzura al bucatii respective. O piesa se prelucreaza adesea cu mai
+/// multe freze — pana in 1.1.0 se putea nota una singura, deci restul se consumau
+/// nevazute. Marcheaza si ziua ca notata, ca promptul de la ora fixa sa nu mai
+/// intrebe de ea.
+///
+/// `production_log.tool_unit_id` primeste in continuare prima scula. Coloana e
+/// mostenita, dar o pastram completata ca inregistrarile vechi si cele noi sa arate
+/// la fel daca cineva se uita direct in baza. Afisarea citeste din `usage_log`.
 #[tauri::command]
 pub async fn productie_adauga(
     app: AppHandle,
@@ -36,7 +42,7 @@ pub async fn productie_adauga(
     part_id: i64,
     qty: f64,
     machine_unit_id: Option<i64>,
-    tool_unit_id: Option<i64>,
+    tool_unit_ids: Vec<i64>,
     note: Option<String>,
 ) -> Result<i64, String> {
     let pool = db::open_pool(&app).await?;
@@ -56,7 +62,7 @@ pub async fn productie_adauga(
         .bind(part_id)
         .bind(qty)
         .bind(machine_unit_id)
-        .bind(tool_unit_id)
+        .bind(tool_unit_ids.first().copied())
         .bind(&note)
         .bind(&acum)
         .execute(&mut *tx)
@@ -65,7 +71,10 @@ pub async fn productie_adauga(
 
         let id = res.last_insert_rowid();
 
-        if let Some(scula) = tool_unit_id {
+        // Fiecare scula primeste cantitatea INTREAGA, nu o parte din ea: daca ai
+        // facut 40 de piese cu doua freze, fiecare freza a taiat 40 de piese.
+        // Impartirea la numarul de scule ar subestima uzura amandurora.
+        for &scula in &tool_unit_ids {
             sqlx::query(
                 "INSERT INTO usage_log (unit_id, at, amount, source, source_id, job_ref)
                  VALUES (?,?,?, 'productie', ?, ?)",
@@ -127,7 +136,7 @@ pub async fn productie_sterge(app: AppHandle, id: i64) -> Result<(), String> {
             .await
             .map_err(|e| eroare("nu pot deschide tranzactia", e))?;
 
-        // Randul de utilizare se sterge EXPLICIT, nu prin cascada: SQLite
+        // Randurile de utilizare se sterg EXPLICIT, nu prin cascada: SQLite
         // declanseaza trigger-ele pe stergeri in cascada doar cu
         // `recursive_triggers` activat, iar fara trigger contorul sculei ar
         // ramane umflat.
@@ -175,8 +184,9 @@ pub async fn productie_sterge(app: AppHandle, id: i64) -> Result<(), String> {
 
 /// Corecteaza cantitatea unei inregistrari de productie.
 ///
-/// Randul de utilizare generat trebuie sa urmeze cantitatea, altfel contorul de
-/// uzura ar ramane pe valoarea veche — in tacere.
+/// Randurile de utilizare generate trebuie sa urmeze cantitatea, altfel contoarele
+/// de uzura ar ramane pe valoarea veche — in tacere. `WHERE source_id = ?` fara
+/// filtru pe bucata le prinde pe toate, oricate scule ar fi fost.
 #[tauri::command]
 pub async fn productie_cantitate(app: AppHandle, id: i64, qty: f64) -> Result<(), String> {
     let pool = db::open_pool(&app).await?;

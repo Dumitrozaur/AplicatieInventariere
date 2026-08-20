@@ -1,11 +1,13 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import Button from '../../components/Button.svelte';
 	import EmptyState from '../../components/EmptyState.svelte';
 	import {
 		addProduction,
+		bucatiSugerate,
 		deleteProduction,
 		getZiua,
+		listPartTools,
 		listParts,
 		listProductionForDate,
 		listUnitOptiuni,
@@ -37,7 +39,10 @@
 	let codPiesa = $state('');
 	let cantitate = $state<number | null>(null);
 	let masinaId = $state<number | null>(null);
-	let sculaId = $state<number | null>(null);
+	/** bucatile de scula folosite la randul in curs de introducere */
+	let sculeAlese = $state<number[]>([]);
+	/** codurile din reteta pentru care nu exista nicio bucata folosibila */
+	let sculeLipsa = $state<string[]>([]);
 	let observatie = $state('');
 	let adaug = $state(false);
 	let inputPiesa = $state<HTMLInputElement | null>(null);
@@ -99,6 +104,59 @@
 		}
 	});
 
+	// -------------------------------------------------------------------------
+	//  Precompletarea sculelor din reteta piesei
+	// -------------------------------------------------------------------------
+
+	/** ultima piesa pentru care s-a aplicat reteta — ca sa n-o reaplicam la fiecare tasta */
+	let retetaPentru = $state<number | null>(null);
+	/**
+	 * Numarul cererii in curs. Daca tastezi repede si pornesc doua citiri, doar
+	 * a ultimei are voie sa scrie in formular — altfel raspunsul mai lent ar
+	 * ajunge ultimul si ai ramane cu sculele piesei precedente.
+	 */
+	let cerereReteta = 0;
+
+	async function aplicaReteta(partId: number | null) {
+		const aMea = ++cerereReteta;
+		sculeLipsa = [];
+		// Piesa fara reteta nu goleste ce ai ales manual: intr-o serie lucrezi cu
+		// aceleasi freze, iar stergerea alegerii la fiecare rand ar fi enervanta.
+		if (partId === null) return;
+
+		const reteta = await listPartTools(partId);
+		if (aMea !== cerereReteta) return;
+		if (reteta.length === 0) return;
+
+		const sugestii = await bucatiSugerate(reteta.map((t) => t.item_type_id));
+		if (aMea !== cerereReteta) return;
+
+		sculeAlese = reteta
+			.map((t) => sugestii.get(t.item_type_id)?.id)
+			.filter((id): id is number => id !== undefined);
+		// O scula ceruta de reteta careia nu i-a mai ramas nicio bucata buna e o
+		// informatie utila, nu o eroare: o spunem, dar te lasam sa notezi productia.
+		sculeLipsa = reteta.filter((t) => !sugestii.has(t.item_type_id)).map((t) => t.code);
+	}
+
+	$effect(() => {
+		const id = piesaGasita?.id ?? null;
+		untrack(() => {
+			if (id === retetaPentru) return;
+			retetaPentru = id;
+			void aplicaReteta(id);
+		});
+	});
+
+	function adaugaScula() {
+		const liber = scule.find((s) => !sculeAlese.includes(s.id)) ?? scule[0];
+		if (liber) sculeAlese = [...sculeAlese, liber.id];
+	}
+
+	function scoateScula(i: number) {
+		sculeAlese = sculeAlese.filter((_, j) => j !== i);
+	}
+
 	function anunta(t: string) {
 		mesaj = t;
 		setTimeout(() => (mesaj = ''), 3000);
@@ -126,7 +184,8 @@
 				part_id: piesaGasita.id,
 				qty: cantitate,
 				machine_unit_id: masinaId,
-				tool_unit_id: sculaId,
+				// duplicatele n-au sens: aceeasi bucata ar primi de doua ori aceeasi cantitate
+				tool_unit_ids: [...new Set(sculeAlese)],
 				note: observatie || null
 			});
 
@@ -164,8 +223,8 @@
 		await deleteProduction(r.id);
 		confirmSterg = null;
 		anunta(
-			r.tool_label
-				? `Șters. Contorul sculei ${r.tool_label} a scăzut înapoi cu ${r.qty}.`
+			r.tool_labels
+				? `Șters. Contorul sculelor ${r.tool_labels} a scăzut înapoi cu ${r.qty}.`
 				: 'Înregistrare ștearsă.'
 		);
 		await incarcaZi();
@@ -314,14 +373,46 @@
 							<p class="sub-camp">opțional</p>
 						</div>
 
-						<div class="camp">
-							<label for="scula">Sculă folosită</label>
-							<select id="scula" bind:value={sculaId} disabled={adaug}>
-								<option value={null}>—</option>
-								{#each scule as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
-							</select>
+						<div class="camp scule-camp">
+							<span class="et-scule" id="et-scule">Scule folosite</span>
+							<div class="lista-scule">
+								{#each sculeAlese as _, i (i)}
+									<div class="rand-scula">
+										<select bind:value={sculeAlese[i]} disabled={adaug} aria-labelledby="et-scule">
+											{#each scule as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
+										</select>
+										<button
+											type="button"
+											class="scoate"
+											onclick={() => scoateScula(i)}
+											disabled={adaug}
+											aria-label="Scoate scula"
+										>
+											×
+										</button>
+									</div>
+								{/each}
+								<button
+									type="button"
+									class="mai-adauga"
+									onclick={adaugaScula}
+									disabled={adaug || scule.length === 0}
+								>
+									+ sculă
+								</button>
+							</div>
 							<p class="sub-camp">
-								{#if sculaId}<span class="leg">contorul crește singur</span>{:else}opțional{/if}
+								{#if sculeLipsa.length > 0}
+									<span class="rau">
+										{sculeLipsa.join(', ')} — nicio bucată disponibilă
+									</span>
+								{:else if sculeAlese.length > 1}
+									<span class="leg">cresc {sculeAlese.length} contoare</span>
+								{:else if sculeAlese.length === 1}
+									<span class="leg">contorul crește singur</span>
+								{:else}
+									opțional
+								{/if}
 							</p>
 						</div>
 
@@ -338,8 +429,8 @@
 					{#if eroareRand}<p class="err-rand" role="alert">{eroareRand}</p>{/if}
 
 					<p class="ajutor">
-						Cod piesă → <kbd>Enter</kbd> → cantitate → <kbd>Enter</kbd>. Mașina și scula rămân alese
-						pentru rândul următor.
+						Cod piesă → <kbd>Enter</kbd> → cantitate → <kbd>Enter</kbd>. Sculele se completează din
+						rețeta piesei; mașina rămâne aleasă pentru rândul următor.
 					</p>
 				</form>
 			{/if}
@@ -360,7 +451,7 @@
 									<th>Piesă</th>
 									<th class="c-qty">Cantitate</th>
 									<th>Mașină</th>
-									<th>Sculă</th>
+									<th>Scule</th>
 									<th class="c-act"><span class="sr">Acțiuni</span></th>
 								</tr>
 							</thead>
@@ -406,8 +497,8 @@
 										</td>
 										<td class="moale">{r.machine_label ?? '—'}</td>
 										<td class="moale">
-											{#if r.tool_label}
-												<span class="mono">{r.tool_label}</span>
+											{#if r.tool_labels}
+												<span class="mono">{r.tool_labels}</span>
 											{:else}—{/if}
 										</td>
 										<td class="c-act">
@@ -564,7 +655,7 @@
 
 	.rand-intrare {
 		display: grid;
-		grid-template-columns: minmax(140px, 1.4fr) 90px minmax(110px, 1fr) minmax(110px, 1fr) minmax(120px, 1fr) auto;
+		grid-template-columns: minmax(140px, 1.4fr) 90px minmax(110px, 1fr) minmax(150px, 1.2fr) minmax(120px, 1fr) auto;
 		gap: var(--sp-3);
 		align-items: start;
 	}
@@ -624,6 +715,80 @@
 		outline: none;
 		border-color: var(--c-accent);
 		box-shadow: 0 0 0 3px var(--c-accent-soft);
+	}
+
+	/* ---- sculele randului: cate un selector pentru fiecare ---- */
+
+	.et-scule {
+		font-size: var(--fs-xs);
+		color: var(--c-text-muted);
+		font-weight: var(--fw-medium);
+	}
+
+	.lista-scule {
+		display: flex;
+		flex-direction: column;
+		gap: var(--sp-1);
+		min-width: 0;
+	}
+
+	.rand-scula {
+		display: flex;
+		gap: 4px;
+		min-width: 0;
+	}
+
+	.rand-scula select {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.scoate {
+		flex: none;
+		width: 26px;
+		height: 34px;
+		border: 1px solid var(--c-border);
+		border-radius: var(--r-md);
+		background: var(--c-surface);
+		color: var(--c-text-faint);
+		font-size: 15px;
+		line-height: 1;
+		cursor: pointer;
+	}
+
+	.scoate:hover:not(:disabled) {
+		border-color: var(--c-danger);
+		color: var(--c-danger);
+	}
+
+	.mai-adauga {
+		align-self: flex-start;
+		border: 1px dashed var(--c-border-strong);
+		border-radius: var(--r-md);
+		background: transparent;
+		color: var(--c-text-muted);
+		font-size: var(--fs-xs);
+		padding: 4px var(--sp-2);
+		cursor: pointer;
+	}
+
+	.mai-adauga:hover:not(:disabled) {
+		border-color: var(--c-accent);
+		color: var(--c-accent);
+	}
+
+	.mai-adauga:disabled,
+	.scoate:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+
+	/* Aici mesajul poate fi lung („FR-06 — nicio bucata disponibila"), deci il
+	   lasam sa curga pe mai multe randuri in loc sa-l taiem cu trei puncte. */
+	.scule-camp .sub-camp {
+		white-space: normal;
+		overflow: visible;
+		line-height: 1.35;
 	}
 
 	.sub-camp {

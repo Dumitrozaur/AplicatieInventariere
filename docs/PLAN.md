@@ -1166,7 +1166,7 @@ Regula, pe scurt, ca să nu mai fie nevoie de discuție data viitoare:
 | Ce | De ce contează |
 |---|---|
 | **Câmp de link + curățarea URL-urilor** | 20 din 24 de articole au un link înghesuit în „Observații", în medie 453 de caractere, din care ~87% e balast de urmărire |
-| **Mai multe scule pentru o piesă** | unele piese se prelucrează cu mai multe scule; acum doar una își mișcă contorul |
+
 | **Poze și pentru piesele produse** | acum sunt doar la inventar |
 | **Modulul de producție, oprit din Setări** | ales, încă nefăcut |
 | **Installer complet în română** | mesajele proprii ale Tauri rămân în engleză |
@@ -1176,3 +1176,37 @@ Regula, pe scurt, ca să nu mai fie nevoie de discuție data viitoare:
 completate), ecranul de mentenanță (`maintenance_plans` n-are interfață, deci regula
 calendaristică din motor nu se poate declanșa), lista de bucăți care afișează toate
 cele 59 de rânduri deodată.
+
+---
+
+## Mai multe scule pentru o piesă — livrat pe 20 august
+
+**Problema.** O înregistrare de producție putea pomeni o singură sculă, deci doar
+aceea își mișca contorul de uzură. Un gât de vioară se degroșează cu o freză și se
+finisează cu alta — a doua se consuma nevăzută, iar alerta ei nu apărea niciodată.
+
+**Rețeta stă pe tipul de sculă, nu pe bucata fizică.** O bucată se uzează, se
+reascute, se casează și e înlocuită. Dacă rețeta ar arăta spre bucata #3, la
+casarea ei ar rămâne să arate spre o sculă moartă și ar trebui rescrisă la fiecare
+schimbare. Tipul nu se schimbă: piesa se prelucrează în continuare cu „Flat 4Dx42L",
+indiferent care exemplar e montat azi. Bucata concretă se alege la notare, iar
+formularul o propune singur.
+
+**Care bucată se propune.** Întâi cea aflată `in_uz` — aia e montată acum — apoi
+`nou`, apoi restul. Casatele și cele în reparație nu intră în discuție.
+
+**Fiecare sculă primește cantitatea întreagă.** 40 de piese făcute cu două freze
+înseamnă 40 pentru fiecare freză, nu 20. Împărțirea ar subestima uzura amândurora.
+
+**Ce se schimbă în baza de date:** tabelul `part_tools(part_id, item_type_id, ordine)`,
+migrarea 003. `ON DELETE CASCADE` în ambele direcții: ștergi piesa, dispare rețeta;
+ștergi scula din inventar, iese și din rețete — verificat prin test.
+
+`production_log.tool_unit_id` rămâne, completat cu prima sculă, ca înregistrările
+vechi și cele noi să arate la fel dacă cineva se uită direct în baza de date.
+Afișarea și corecțiile citesc însă din `usage_log`, unde stau toate sculele — de
+aceea înregistrările făcute înainte de 1.1.0 se văd în continuare corect.
+
+**Ce a rămas neverificat prin cod:** o piesă fără rețetă păstrează sculele alese la
+rândul precedent, ca înainte. Într-o serie e util; dacă se dovedește derutant, se
+poate schimba să golească selecția.

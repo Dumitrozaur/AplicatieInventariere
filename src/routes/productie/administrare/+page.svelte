@@ -3,11 +3,15 @@
 	import Button from '../../../components/Button.svelte';
 	import EmptyState from '../../../components/EmptyState.svelte';
 	import Field from '../../../components/Field.svelte';
+	import AlegeScule from '../../../components/AlegeScule.svelte';
 	import {
 		createPart,
 		createPartCategory,
 		listPartCategories,
+		listPartTools,
 		listParts,
+		listToolTypeOptions,
+		setPartTools,
 		partCategoryUsage,
 		partCodeExists,
 		removePart,
@@ -15,7 +19,8 @@
 		updatePart,
 		updatePartCategory,
 		type PartInput,
-		type PartRow
+		type PartRow,
+		type TipSculaOptiune
 	} from '$lib/productie';
 	import type { PartCategory } from '$lib/types';
 
@@ -50,6 +55,9 @@
 	let pCiclu = $state<number | null>(null);
 	let pUnitate = $state('buc');
 	let pObs = $state('');
+	/** id-urile tipurilor de scula cerute de piesa */
+	let pScule = $state<number[]>([]);
+	let tipuriScule = $state<TipSculaOptiune[]>([]);
 	let pErori = $state<Record<string, string>>({});
 	let pSalvez = $state(false);
 	let pConfirm = $state<number | null>(null);
@@ -61,9 +69,14 @@
 
 	async function incarca() {
 		try {
-			const [cats, prts] = await Promise.all([listPartCategories(), listParts()]);
+			const [cats, prts, tipuri] = await Promise.all([
+				listPartCategories(),
+				listParts(),
+				listToolTypeOptions()
+			]);
 			categorii = cats;
 			piese = prts;
+			tipuriScule = tipuri;
 			const perechi = await Promise.all(
 				cats.map(async (c) => [c.id, await partCategoryUsage(c.id)] as const)
 			);
@@ -153,12 +166,13 @@
 		pCiclu = null;
 		pUnitate = 'buc';
 		pObs = '';
+		pScule = [];
 		pErori = {};
 		if (categorii.length > 0) pCategorie = filtruCat.id ?? categorii[0].id;
 		formDeschis = true;
 	}
 
-	function deschideEditare(p: PartRow) {
+	async function deschideEditare(p: PartRow) {
 		editId = p.id;
 		pCategorie = p.category_id;
 		pCod = p.code;
@@ -168,8 +182,12 @@
 		pCiclu = p.cycle_time_min;
 		pUnitate = p.unit;
 		pObs = p.notes ?? '';
+		pScule = [];
 		pErori = {};
 		formDeschis = true;
+		// reteta se citeste dupa deschiderea formularului: apare cu o clipa
+		// intarziere, dar formularul nu sta blocat asteptand baza
+		pScule = (await listPartTools(p.id)).map((t) => t.item_type_id);
 	}
 
 	async function salveazaPiesa(e: Event) {
@@ -199,9 +217,11 @@
 			};
 			if (editId) {
 				await updatePart(editId, input);
+				await setPartTools(editId, pScule);
 				anunta('Piesă modificată.');
 			} else {
-				await createPart(input);
+				const idNou = await createPart(input);
+				await setPartTools(idNou, pScule);
 				anunta(`Piesa „${pCod.trim()}" a fost adăugată.`);
 			}
 			formDeschis = false;
@@ -432,6 +452,7 @@
 						disabled={pSalvez}
 					/>
 					<Field label="Unitate" bind:value={pUnitate} placeholder="buc" disabled={pSalvez} />
+					<AlegeScule bind:value={pScule} optiuni={tipuriScule} disabled={pSalvez} />
 					<Field label="Observații" type="textarea" bind:value={pObs} wide disabled={pSalvez} />
 				</div>
 				<div class="actiuni">
@@ -463,6 +484,7 @@
 								<th>Categorie</th>
 								<th>Material</th>
 								<th>Client</th>
+								<th class="c-nr">Scule</th>
 								<th class="c-nr">Produse</th>
 								<th class="c-act"><span class="sr">Acțiuni</span></th>
 							</tr>
@@ -479,6 +501,13 @@
 									</td>
 									<td class="moale">{p.material || '—'}</td>
 									<td class="moale">{p.client || '—'}</td>
+									<td class="c-nr num">
+										{#if p.scule_necesare > 0}
+											<span class="nr-scule" title="Se completează singure la notarea producției">
+												{p.scule_necesare}
+											</span>
+										{:else}—{/if}
+									</td>
 									<td class="c-nr num">{p.total_produs || '—'}</td>
 									<td class="c-act">
 										{#if pConfirm === p.id}
@@ -751,6 +780,17 @@
 	.adauga input {
 		flex: 1 1 200px;
 		min-width: 160px;
+	}
+
+	.nr-scule {
+		display: inline-block;
+		min-width: 20px;
+		padding: 1px 6px;
+		border-radius: var(--r-sm);
+		background: var(--c-accent-soft);
+		color: var(--c-accent);
+		font-weight: var(--fw-semibold);
+		font-size: var(--fs-xs);
 	}
 
 	.form-piesa {

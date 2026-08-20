@@ -6,10 +6,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 
-const sql = readFileSync('d:/AplicatieInventariere/src-tauri/migrations/001_init.sql', 'utf8');
+const baza = 'd:/AplicatieInventariere/src-tauri/migrations/';
 const db = new DatabaseSync(':memory:');
 db.exec('PRAGMA foreign_keys = ON');
-db.exec(sql);
+db.exec(readFileSync(baza + '001_init.sql', 'utf8'));
+db.exec(readFileSync(baza + '003_scule_piesa.sql', 'utf8'));
 
 let treceri = 0;
 let caderi = 0;
@@ -48,17 +49,19 @@ const ZI = '2026-08-14';
 // ---------------------------------------------------------------------------
 console.log('\n=== ADAUGARE PRODUCTIE CU SCULA ===');
 
-function addProduction({ date, partId, qty, toolId = null, machineId = null }) {
+function addProduction({ date, partId, qty, toolIds = [], machineId = null }) {
 	const res = run(
 		`INSERT INTO production_log (prod_date,part_id,qty,machine_unit_id,tool_unit_id) VALUES (?,?,?,?,?)`,
 		date,
 		partId,
 		qty,
 		machineId,
-		toolId
+		toolIds[0] ?? null
 	);
 	const id = Number(res.lastInsertRowid);
-	if (toolId) {
+	// Fiecare scula primeste cantitatea INTREAGA: doua freze care lucreaza aceeasi
+	// piesa au taiat amandoua acelasi numar de piese.
+	for (const toolId of toolIds) {
 		run(
 			`INSERT INTO usage_log (unit_id,amount,source,source_id,job_ref) VALUES (?,?,'productie',?,?)`,
 			toolId,
@@ -75,7 +78,7 @@ function addProduction({ date, partId, qty, toolId = null, machineId = null }) {
 	return id;
 }
 
-const p1 = addProduction({ date: ZI, partId: 1, qty: 40, toolId: 1, machineId: 2 });
+const p1 = addProduction({ date: ZI, partId: 1, qty: 40, toolIds: [1], machineId: 2 });
 verifica('contorul sculei a crescut cu piesele produse', contor(), 40);
 verifica('s-a generat un singur rand de utilizare', one(`SELECT COUNT(*) n FROM usage_log WHERE source='productie'`).n, 1);
 verifica('randul de utilizare e legat de inregistrarea de productie', one(`SELECT source_id s FROM usage_log WHERE source='productie'`).s, p1);
@@ -136,7 +139,7 @@ run(`INSERT INTO production_days (prod_date,status) VALUES (?,'nimic_produs')
      ON CONFLICT(prod_date) DO UPDATE SET status=excluded.status`, ZI);
 verifica('ziua poate fi inchisa ca "nimic produs"', ziStatus(ZI), 'nimic_produs');
 
-const p3 = addProduction({ date: ZI, partId: 1, qty: 10, toolId: 1 });
+const p3 = addProduction({ date: ZI, partId: 1, qty: 10, toolIds: [1] });
 verifica('adaugarea de productie suprascrie "nimic produs"', ziStatus(ZI), 'notat');
 
 run(`DELETE FROM production_days WHERE prod_date=? AND status='nimic_produs'`, ZI);
@@ -209,6 +212,94 @@ try {
 	qtyNeg = 'respinsa';
 }
 verifica('cantitate negativa e respinsa de CHECK', qtyNeg, 'respinsa');
+
+// ---------------------------------------------------------------------------
+// Mai multe scule pentru aceeasi piesa (1.1.0)
+//
+// Cazul real: o piesa degrosata cu o freza si finisata cu alta. Pana in 1.1.0 se
+// putea nota o singura scula, deci a doua se uza nevazuta.
+// ---------------------------------------------------------------------------
+console.log('');
+console.log('=== MAI MULTE SCULE PE O PIESA ===');
+
+run(`INSERT INTO item_types (id,category_id,code,name,default_life) VALUES (3,1,'FR-06','Freza 6mm',2000)`);
+run(`INSERT INTO item_units (id,item_type_id,label,meter_limit,status) VALUES (10,3,'FR-06 #1',2000,'in_uz')`);
+run(`INSERT INTO item_units (id,item_type_id,label,meter_limit,status) VALUES (11,3,'FR-06 #2',2000,'nou')`);
+run(`INSERT INTO item_types (id,category_id,code,name,default_life) VALUES (4,1,'FR-03','Freza 3mm',1200)`);
+run(`INSERT INTO item_units (id,item_type_id,label,meter_limit,status) VALUES (12,4,'FR-03 #1',1200,'in_uz')`);
+
+const ZI2 = '2026-08-19';
+const pm = addProduction({ date: ZI2, partId: 2, qty: 40, toolIds: [10, 12] });
+
+verifica('prima scula a primit cantitatea intreaga', contor(10), 40);
+verifica('a doua scula a primit tot cantitatea intreaga, nu jumatate', contor(12), 40);
+verifica('s-au generat doua randuri de utilizare', one(`SELECT COUNT(*) n FROM usage_log WHERE source='productie' AND source_id=?`, pm).n, 2);
+verifica('coloana mostenita tool_unit_id tine prima scula', one('SELECT tool_unit_id t FROM production_log WHERE id=?', pm).t, 10);
+verifica('bucata neatinsa a ramas pe zero', contor(11), 0);
+
+// GROUP_CONCAT peste usage_log e exact ce afiseaza tabelul zilei
+const etichete = one(
+	`SELECT GROUP_CONCAT(su.label, ', ') e
+	   FROM usage_log ul JOIN item_units su ON su.id = ul.unit_id
+	  WHERE ul.source='productie' AND ul.source_id=?`,
+	pm
+).e;
+verifica('tabelul zilei arata ambele scule', etichete, 'FR-06 #1, FR-03 #1');
+
+// Corectia cantitatii trebuie sa miste AMANDOUA contoarele: filtrul e pe
+// source_id, fara conditie pe bucata.
+updateQty(pm, 25);
+verifica('corectia coboara primul contor', contor(10), 25);
+verifica('corectia coboara si pe al doilea', contor(12), 25);
+
+deleteProduction(pm);
+verifica('stergerea goleste primul contor', contor(10), 0);
+verifica('stergerea goleste si pe al doilea', contor(12), 0);
+
+// ---------------------------------------------------------------------------
+// Reteta piesei — part_tools
+// ---------------------------------------------------------------------------
+console.log('');
+console.log('=== RETETA PIESEI ===');
+
+function setPartTools(partId, typeIds) {
+	run('DELETE FROM part_tools WHERE part_id=?', partId);
+	const unice = [...new Set(typeIds)];
+	unice.forEach((t, i) =>
+		run('INSERT INTO part_tools (part_id,item_type_id,ordine) VALUES (?,?,?)', partId, t, i)
+	);
+}
+
+setPartTools(2, [3, 4]);
+verifica('reteta are doua scule', one('SELECT COUNT(*) n FROM part_tools WHERE part_id=2').n, 2);
+verifica(
+	'ordinea e pastrata',
+	db.prepare('SELECT item_type_id t FROM part_tools WHERE part_id=2 ORDER BY ordine').all().map((r) => r.t),
+	[3, 4]
+);
+
+setPartTools(2, [4]);
+verifica('rescrierea retetei o inlocuieste, nu o adauga', one('SELECT COUNT(*) n FROM part_tools WHERE part_id=2').n, 1);
+
+let dublu = null;
+try {
+	run('INSERT INTO part_tools (part_id,item_type_id) VALUES (2,4)');
+	dublu = 'a trecut';
+} catch {
+	dublu = 'respinsa';
+}
+verifica('aceeasi scula de doua ori in reteta e respinsa', dublu, 'respinsa');
+
+// Reteta nu tine piesa in viata: stearsa piesa, dispare si reteta.
+run(`INSERT INTO parts (id,category_id,code,name) VALUES (9,1,'TMP-1','Piesa temporara')`);
+setPartTools(9, [3]);
+run('DELETE FROM parts WHERE id=9');
+verifica('reteta dispare odata cu piesa', one('SELECT COUNT(*) n FROM part_tools WHERE part_id=9').n, 0);
+
+// Nici o scula stearsa din inventar nu lasa in urma o reteta care arata in gol.
+setPartTools(2, [3, 4]);
+run('DELETE FROM item_types WHERE id=4');
+verifica('scula stearsa iese si din retete', one('SELECT COUNT(*) n FROM part_tools WHERE part_id=2').n, 1);
 
 console.log(`\n===== ${treceri} trecute, ${caderi} picate =====\n`);
 process.exit(caderi > 0 ? 1 : 0);
