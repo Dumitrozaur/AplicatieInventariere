@@ -1096,7 +1096,7 @@ cantității funcționează deja pentru N scule — filtrează după înregistra
 
 ## 3. Poze pentru articole și piese
 
-- fișierele se copiază în `%APPDATA%o.atelier.inventar\imagini\`, cu nume generat;
+- fișierele se copiază în `%APPDATA%/ro.atelier.inventar/imagini/`, cu nume generat;
   în baza de date se ține doar numele
 - **se redimensionează la import** (max ~1200 px). O poză de telefon are 4 MB; 200 de
   poze nereduse ar însemna aproape un gigabyte
