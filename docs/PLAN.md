@@ -1048,7 +1048,7 @@ dintr-o listă de dorințe, ci din ce arată baza de date: 24 de tipuri, 270 de 
 fizice, 20 de articole cu linkuri înghesuite în „Observații", zero planuri de
 mentenanță, zero locații completate.*
 
-## 0. Bug 002 — motorul de alerte se oprește tăcut
+## 0. Bug 002 — motorul de alerte se oprește tăcut ✅ GATA
 
 **Intră primul, înaintea oricărei funcții noi.** Vezi fișa completă în `BUGS.md`.
 
@@ -1094,7 +1094,7 @@ să-și miște contorul când notezi producția.
 multe rânduri de aceeași înregistrare prin `source_id`. Ștergerea și corecția
 cantității funcționează deja pentru N scule — filtrează după înregistrare, nu după sculă.
 
-## 3. Poze pentru articole și piese
+## 3. Poze pentru articole și piese ✅ GATA (articole din inventar)
 
 - fișierele se copiază în `%APPDATA%/ro.atelier.inventar/imagini/`, cu nume generat;
   în baza de date se ține doar numele
@@ -1146,3 +1146,33 @@ Regula, pe scurt, ca să nu mai fie nevoie de discuție data viitoare:
 | Doar reparații | bug 001, tranzacțiile | 1.0.0 → 1.0.1 |
 | Funcții noi, compatibile | linkuri, poze, mai multe scule | 1.0.1 → **1.1.0** |
 | Schimbare de fond | baza mutată pe server, clienți multipli | 1.1.0 → **2.0.0** |
+
+
+---
+
+## Stadiul lui 1.1.0, la 20 august
+
+**Gata și instalat:**
+
+- **Bug 002** — bucla ancorată pe ceasul de perete, jurnal pe disc, stare vizibilă
+  în Setări, reevaluare imediată după o schimbare. Cauza reală: `tokio::time::sleep`
+  numără doar timpul cât calculatorul e treaz, iar mașina intrase în somn de șase ori.
+- **Poze pentru articolele din inventar** — rotite după EXIF, salvate în două mărimi,
+  miniatură în listă și poză mare în fișă.
+- **Backup ca arhivă** — `.zip` cu baza și pozele, cum s-a decis.
+
+**Rămas din plan:**
+
+| Ce | De ce contează |
+|---|---|
+| **Câmp de link + curățarea URL-urilor** | 20 din 24 de articole au un link înghesuit în „Observații", în medie 453 de caractere, din care ~87% e balast de urmărire |
+| **Mai multe scule pentru o piesă** | unele piese se prelucrează cu mai multe scule; acum doar una își mișcă contorul |
+| **Poze și pentru piesele produse** | acum sunt doar la inventar |
+| **Modulul de producție, oprit din Setări** | ales, încă nefăcut |
+| **Installer complet în română** | mesajele proprii ale Tauri rămân în engleză |
+| **Captură de ecran în README** | repo public fără nicio imagine |
+
+**Observate și amânate, nu uitate:** locația pe tip în loc de bucată (0 din 284
+completate), ecranul de mentenanță (`maintenance_plans` n-are interfață, deci regula
+calendaristică din motor nu se poate declanșa), lista de bucăți care afișează toate
+cele 59 de rânduri deodată.
