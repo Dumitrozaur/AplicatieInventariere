@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import Button from './Button.svelte';
+	import CampPoza from './CampPoza.svelte';
 	import Field from './Field.svelte';
 	import { fieldsFor } from '$lib/attributes';
 	import {
@@ -11,6 +12,7 @@
 		type ItemTypeInput,
 		type ItemTypeRow
 	} from '$lib/inventar';
+	import { stergePoza } from '$lib/imagini';
 	import { parseAttributes, type Category } from '$lib/types';
 
 	interface Props {
@@ -44,6 +46,8 @@
 	let minQty = $state<number | null>(start?.min_qty ?? null);
 	let unitate = $state(start?.unit ?? 'buc');
 	let observatii = $state(start?.notes ?? '');
+	let poza = $state<string | null>(start?.image ?? null);
+	const pozaInitiala = start?.image ?? null;
 	let bucatiInitiale = $state<number | null>(1);
 	let atribute = $state<Record<string, unknown>>(
 		start ? parseAttributes(start.attributes_json) : {}
@@ -73,6 +77,14 @@
 		return Object.keys(e).length === 0;
 	}
 
+	/** O poza incarcata si nesalvata n-are ce cauta pe disc. */
+	async function renunta() {
+		if (poza && poza !== pozaInitiala) {
+			await stergePoza(poza).catch(() => {});
+		}
+		oncancel();
+	}
+
 	async function salveaza(ev: Event) {
 		ev.preventDefault();
 		eroareGenerala = '';
@@ -96,11 +108,18 @@
 				mpn: codProducator || null,
 				supplier: furnizor || null,
 				attributes: atribute,
+				image: poza,
 				min_qty: minQty,
 				unit: unitate || 'buc',
 				default_life: durataViata,
 				notes: observatii || null
 			};
+
+			// Poza veche se sterge abia ACUM, dupa ce salvarea a reusit. Stearsa
+			// mai devreme, ai fi pierdut-o daca renuntai la formular.
+			if (pozaInitiala && pozaInitiala !== poza) {
+				await stergePoza(pozaInitiala).catch(() => {});
+			}
 
 			if (start) {
 				await updateItemType(start.id, input);
@@ -151,6 +170,8 @@
 				error={erori.denumire}
 				disabled={salvez}
 			/>
+
+			<CampPoza bind:value={poza} disabled={salvez} />
 		</div>
 	</section>
 
@@ -253,7 +274,7 @@
 		<Button type="submit" variant="primary" loading={salvez}>
 			{editare ? 'Salvează modificările' : 'Adaugă în inventar'}
 		</Button>
-		<Button onclick={oncancel} disabled={salvez}>Renunță</Button>
+		<Button onclick={renunta} disabled={salvez}>Renunță</Button>
 	</div>
 </form>
 

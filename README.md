@@ -58,14 +58,17 @@ Totul, într-un singur fișier SQLite:
 %APPDATA%\ro.atelier.inventar\inventar.db
 ```
 
-Aplicația face automat **o copie de siguranță pe zi** și păstrează ultimele 14, în
-subfolderul `backup`. Copiile se fac cu `VACUUM INTO`, nu prin copierea fișierului:
-baza rulează în mod WAL, iar o copiere simplă în timpul folosirii ar putea produce
-un backup tăcut corupt.
+Pozele articolelor stau alături, în `imagini/`.
 
-Ca să revii la o copie: închide aplicația din bara de sistem, apoi înlocuiește
-`inventar.db` cu fișierul dorit, redenumit. Nu există buton pentru asta —
-o restaurare pornită din greșeală ar șterge tot ce ai lucrat de la acea copie încoace.
+Aplicația face automat **o copie de siguranță pe zi** și păstrează ultimele 14, în
+subfolderul `backup`. Fiecare copie e o arhivă `.zip` cu **baza de date și pozele**.
+Baza se extrage cu `VACUUM INTO`, nu prin copierea fișierului: rulează în mod WAL,
+iar o copiere simplă în timpul folosirii ar putea produce un backup tăcut corupt.
+
+Ca să revii la o copie: închide aplicația din bara de sistem, dezarhivează copia și
+pune `inventar.db` și folderul `imagini` peste cele existente. Nu există buton pentru
+asta — o restaurare pornită din greșeală ar șterge tot ce ai lucrat de la acea copie
+încoace.
 
 ---
 

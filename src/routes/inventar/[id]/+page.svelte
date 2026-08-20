@@ -21,6 +21,7 @@
 	} from '$lib/inventar';
 	import { addUsage, deleteUsage, listUsage, type UsageRow } from '$lib/productie';
 	import { reevalueaza } from '$lib/alerte';
+	import { urlPoza } from '$lib/imagini';
 	import { parseAttributes, UNIT_STATUS_LABEL, type ItemUnit, type UnitStatus } from '$lib/types';
 
 	let articol = $state<ItemTypeRow | null>(null);
@@ -45,6 +46,9 @@
 	let cantitateNoua = $state<number | null>(null);
 	let notaNoua = $state('');
 	let salvezUtilizare = $state(false);
+
+	/** adresa pozei, refacuta cand articolul se reincarca */
+	let urlImagine = $state('');
 
 	const id = $derived(Number($page.params.id));
 	const atribute = $derived(articol ? parseAttributes(articol.attributes_json) : {});
@@ -75,6 +79,17 @@
 	}
 
 	onMount(incarca);
+
+	$effect(() => {
+		const nume = articol?.image;
+		if (!nume) {
+			urlImagine = '';
+			return;
+		}
+		urlPoza(nume)
+			.then((u) => (urlImagine = u))
+			.catch(() => (urlImagine = ''));
+	});
 
 	function anunta(text: string) {
 		mesaj = text;
@@ -233,6 +248,12 @@
 	{/if}
 
 	<div class="coloane">
+		{#if articol.image && urlImagine}
+			<section class="panou panou-poza">
+				<img src={urlImagine} alt="Poza pentru {articol.name}" />
+			</section>
+		{/if}
+
 		<section class="panou">
 			<h2>Caracteristici</h2>
 			{#if campuriCuValoare.length === 0}
@@ -571,6 +592,23 @@
 		border: 1px solid var(--c-border);
 		border-radius: var(--r-lg);
 		padding: var(--sp-4);
+	}
+
+	/* poza umple panoul, fara chenar in chenar */
+	.panou-poza {
+		padding: 0;
+		overflow: hidden;
+		display: grid;
+		place-items: center;
+		background: var(--c-surface-2);
+		max-height: 320px;
+	}
+
+	.panou-poza img {
+		width: 100%;
+		height: 100%;
+		max-height: 320px;
+		object-fit: contain;
 	}
 
 	h2 {

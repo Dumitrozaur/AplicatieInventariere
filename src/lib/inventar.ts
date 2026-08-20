@@ -185,6 +185,7 @@ export interface ItemTypeInput {
 	unit?: string;
 	default_life?: number | null;
 	notes?: string | null;
+	image?: string | null;
 }
 
 /** Codul e unic in baza — verificam inainte, ca sa dam un mesaj clar, nu o eroare SQL. */
@@ -205,8 +206,8 @@ export async function createItemType(input: ItemTypeInput, unitCount = 0): Promi
 	const res = await execute(
 		`INSERT INTO item_types
 		   (category_id, code, name, manufacturer, mpn, supplier, attributes_json,
-		    min_qty, unit, default_life, notes)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		    min_qty, unit, default_life, notes, image)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
 		[
 			input.category_id,
 			input.code.trim(),
@@ -218,7 +219,8 @@ export async function createItemType(input: ItemTypeInput, unitCount = 0): Promi
 			input.min_qty ?? null,
 			input.unit || 'buc',
 			input.default_life ?? null,
-			input.notes || null
+			input.notes || null,
+			input.image || null
 		]
 	);
 	const newId = res.lastInsertId as number;
@@ -242,8 +244,8 @@ export async function updateItemType(id: number, input: ItemTypeInput): Promise<
 		`UPDATE item_types SET
 		   category_id = $1, code = $2, name = $3, manufacturer = $4, mpn = $5,
 		   supplier = $6, attributes_json = $7, min_qty = $8, unit = $9,
-		   default_life = $10, notes = $11
-		 WHERE id = $12`,
+		   default_life = $10, notes = $11, image = $12
+		 WHERE id = $13`,
 		[
 			input.category_id,
 			input.code.trim(),
@@ -256,6 +258,7 @@ export async function updateItemType(id: number, input: ItemTypeInput): Promise<
 			input.unit || 'buc',
 			input.default_life ?? null,
 			input.notes || null,
+			input.image || null,
 			id
 		]
 	);

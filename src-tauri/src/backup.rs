@@ -1,13 +1,23 @@
 use chrono::Local;
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager, Runtime};
 
 use crate::db;
+use crate::imagini;
 use crate::jurnal;
 
 /// Cate copii pastram. Una pe zi inseamna aproape doua saptamani de istoric.
 const PASTREAZA: usize = 14;
+
+/// O copie de siguranta: arhiva noua sau fisierul `.db` din versiunile vechi.
+/// Amandoua se rotesc dupa aceeasi regula, ca sa nu se adune la nesfarsit.
+fn e_copie(p: &std::path::Path) -> bool {
+    p.extension()
+        .map(|x| x.eq_ignore_ascii_case("zip") || x.eq_ignore_ascii_case("db"))
+        .unwrap_or(false)
+}
 
 pub fn director<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     let dir = app
@@ -25,12 +35,7 @@ pub fn listeaza<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<(String, u64)>, St
     let mut out: Vec<(String, u64)> = fs::read_dir(&dir)
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok())
-        .filter(|e| {
-            e.path()
-                .extension()
-                .map(|x| x.eq_ignore_ascii_case("db"))
-                .unwrap_or(false)
-        })
+        .filter(|e| e_copie(&e.path()))
         .filter_map(|e| {
             let nume = e.file_name().to_string_lossy().to_string();
             let marime = e.metadata().ok()?.len();
@@ -51,11 +56,7 @@ fn curata(dir: &PathBuf) {
     let mut fisiere: Vec<PathBuf> = citite
         .filter_map(|e| e.ok())
         .map(|e| e.path())
-        .filter(|p| {
-            p.extension()
-                .map(|x| x.eq_ignore_ascii_case("db"))
-                .unwrap_or(false)
-        })
+        .filter(|p| e_copie(p))
         .collect();
 
     fisiere.sort();
@@ -74,13 +75,16 @@ fn curata(dir: &PathBuf) {
 ///
 /// `manual = false` face cel mult o copie pe zi si o sare pe cea de azi daca
 /// exista deja. `manual = true` creeaza mereu una noua, cu ora in nume.
+///
+/// Rezultatul e o arhiva `.zip` cu baza SI folderul de imagini. Copiile `.db`
+/// din versiunile anterioare raman valabile si intra in aceeasi rotatie.
 pub async fn fa_backup<R: Runtime>(app: &AppHandle<R>, manual: bool) -> Result<String, String> {
     let dir = director(app)?;
 
     let nume = if manual {
-        format!("inventar-{}.db", Local::now().format("%Y-%m-%d-%H%M%S"))
+        format!("inventar-{}.zip", Local::now().format("%Y-%m-%d-%H%M%S"))
     } else {
-        format!("inventar-{}.db", Local::now().format("%Y-%m-%d"))
+        format!("inventar-{}.zip", Local::now().format("%Y-%m-%d"))
     };
     let tinta = dir.join(&nume);
 
@@ -91,20 +95,79 @@ pub async fn fa_backup<R: Runtime>(app: &AppHandle<R>, manual: bool) -> Result<S
         let _ = fs::remove_file(&tinta);
     }
 
-    let pool = db::open_pool(app).await?;
+    // Instantaneul bazei se face intr-un fisier temporar, in afara folderului de
+    // copii: altfel ar fi prins de rotatie ca si cum ar fi o copie de sine statatoare.
+    let temp = std::env::temp_dir().join(format!("inventar-instantaneu-{}.db", std::process::id()));
+    let _ = fs::remove_file(&temp);
 
+    let pool = db::open_pool(app).await?;
     // `VACUUM INTO` nu accepta parametri legati, deci calea intra in text.
     // Ghilimelele simple din cale se dubleaza, ca sa nu rupa sintaxa.
-    let cale = tinta.to_string_lossy().replace('\'', "''");
+    let cale = temp
+        .to_string_lossy()
+        .replace(char::from(39u8), "''");
     let rezultat = sqlx::query(&format!("VACUUM INTO '{cale}'"))
         .execute(&pool)
         .await;
     pool.close().await;
+    rezultat.map_err(|e| format!("instantaneul bazei a esuat: {e}"))?;
 
-    rezultat.map_err(|e| format!("backup-ul a esuat: {e}"))?;
+    let scriere = impacheteaza(app, &temp, &tinta);
+    let _ = fs::remove_file(&temp);
+    scriere?;
 
     curata(&dir);
     Ok(nume)
+}
+
+/// Pune baza si folderul de imagini intr-o singura arhiva.
+///
+/// Copia acopera acum TOATE datele, nu doar baza. O copie care salveaza jumatate
+/// din ce ai e mai periculoasa decat lipsa ei: iti da incredere exact in ziua in
+/// care ai nevoie de ea.
+fn impacheteaza<R: Runtime>(
+    app: &AppHandle<R>,
+    baza: &PathBuf,
+    tinta: &PathBuf,
+) -> Result<(), String> {
+    let fisier = fs::File::create(tinta).map_err(|e| format!("nu pot crea arhiva: {e}"))?;
+    let mut zip = zip::ZipWriter::new(fisier);
+    let optiuni: zip::write::SimpleFileOptions = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+
+    zip.start_file("inventar.db", optiuni)
+        .map_err(|e| format!("nu pot adauga baza in arhiva: {e}"))?;
+    let continut = fs::read(baza).map_err(|e| format!("nu pot citi instantaneul: {e}"))?;
+    zip.write_all(&continut)
+        .map_err(|e| format!("nu pot scrie baza in arhiva: {e}"))?;
+
+    let mut poze = 0usize;
+    if let Ok(dir_img) = imagini::director(app) {
+        if let Ok(intrari) = fs::read_dir(&dir_img) {
+            for intrare in intrari.flatten() {
+                let cale = intrare.path();
+                if !cale.is_file() {
+                    continue;
+                }
+                let nume = intrare.file_name().to_string_lossy().to_string();
+                if zip.start_file(format!("imagini/{nume}"), optiuni).is_err() {
+                    continue;
+                }
+                if let Ok(octeti) = fs::read(&cale) {
+                    if zip.write_all(&octeti).is_ok() {
+                        poze += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    zip.finish().map_err(|e| format!("nu pot inchide arhiva: {e}"))?;
+    jurnal::scrie(
+        "backup",
+        &format!("arhiva contine baza si {poze} fisiere de imagine"),
+    );
+    Ok(())
 }
 
 /// Bucla zilnica de backup. Prima rulare are loc la scurt timp dupa pornire,

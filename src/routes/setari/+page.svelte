@@ -468,9 +468,11 @@
 <section class="panou">
 	<h2>Copii de siguranță</h2>
 	<p class="nota sus">
-		Toate datele stau într-un singur fișier. Aplicația face automat o copie pe zi și păstrează
-		ultimele 14. Copia se face cu <code>VACUUM INTO</code>, nu prin copierea fișierului — altfel,
-		făcută în timpul folosirii, ar putea ieși o copie coruptă fără să-ți dai seama.
+		Aplicația face automat o copie pe zi și păstrează ultimele 14. Fiecare copie e o arhivă
+		<code>.zip</code> care conține <strong>baza de date și pozele articolelor</strong> — o copie
+		care ar salva doar jumătate din date ți-ar da încredere exact în ziua în care ai nevoie de ea.
+		Baza se extrage cu <code>VACUUM INTO</code>, nu prin copierea fișierului: altfel, făcută în
+		timpul folosirii, ar putea ieși coruptă fără să-ți dai seama.
 	</p>
 
 	<div class="actiuni-backup">
@@ -499,10 +501,10 @@
 	{/if}
 
 	<p class="nota">
-		<strong>Ca să revii la o copie:</strong> închide aplicația din bara de sistem, apoi înlocuiește
-		<code>inventar.db</code> din folderul de date cu fișierul dorit, redenumit. Nu există buton
-		pentru asta — o restaurare pornită din greșeală ar șterge tot ce ai lucrat de la acea copie
-		încoace.
+		<strong>Ca să revii la o copie:</strong> închide aplicația din bara de sistem, dezarhivează
+		copia dorită, apoi pune <code>inventar.db</code> și folderul <code>imagini</code> peste cele
+		din folderul de date. Nu există buton pentru asta — o restaurare pornită din greșeală ar
+		șterge tot ce ai lucrat de la acea copie încoace.
 	</p>
 </section>
 

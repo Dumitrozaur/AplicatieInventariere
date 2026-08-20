@@ -11,6 +11,7 @@
 		pregateste,
 		type ItemTypeRowGata
 	} from '$lib/inventar';
+	import { urlPoza } from '$lib/imagini';
 	import type { Category } from '$lib/types';
 
 	let categorii = $state<Category[]>([]);
@@ -20,6 +21,9 @@
 	let incarc = $state(true);
 	let eroare = $state('');
 	let inputCautare = $state<HTMLInputElement | null>(null);
+
+	/** adresele miniaturilor, rezolvate o data dupa incarcare */
+	let miniaturi = $state<Record<number, string>>({});
 
 	const rezultate = $derived(filterRows(randuri, cautare));
 	const coloaneAtr = $derived(categorieActiva ? summaryFieldsFor(categorieActiva) : []);
@@ -31,6 +35,13 @@
 			const [cats, brute] = await Promise.all([listCategories(), listItemTypes(categorieActiva)]);
 			categorii = cats;
 			randuri = pregateste(brute);
+
+			// miniaturile se rezolva o singura data, nu la fiecare desenare
+			const cuPoza = randuri.filter((r) => r.image);
+			const perechi = await Promise.all(
+				cuPoza.map(async (r) => [r.id, await urlPoza(r.image as string, true).catch(() => '')] as const)
+			);
+			miniaturi = Object.fromEntries(perechi.filter(([, u]) => u));
 		} catch (e) {
 			eroare = e instanceof Error ? e.message : String(e);
 		} finally {
@@ -155,6 +166,7 @@
 		<table>
 			<thead>
 				<tr>
+					<th class="c-poza"><span class="sr">Poză</span></th>
 					<th class="c-cod">Cod</th>
 					<th>Denumire</th>
 					{#if categorieActiva === null}<th class="c-cat">Categorie</th>{/if}
@@ -166,6 +178,13 @@
 			<tbody>
 				{#each rezultate as r (r.id)}
 					<tr class:fara-bucati={r.tracking_mode === 'individual' && r.units_total === 0}>
+						<td class="c-poza">
+							{#if miniaturi[r.id]}
+								<img class="mini" src={miniaturi[r.id]} alt="" loading="lazy" />
+							{:else}
+								<span class="mini goala" aria-hidden="true"></span>
+							{/if}
+						</td>
 						<td class="c-cod">
 							<a href="/inventar/{r.id}" class="link-rand">{r.code}</a>
 						</td>
@@ -394,6 +413,34 @@
 
 	.c-cod {
 		width: 1%;
+		white-space: nowrap;
+	}
+
+	.c-poza {
+		width: 1%;
+		padding-right: 0;
+	}
+
+	.mini {
+		display: block;
+		width: 34px;
+		height: 34px;
+		border-radius: var(--r-sm);
+		object-fit: cover;
+		background: var(--c-surface-2);
+	}
+
+	.mini.goala {
+		border: 1px dashed var(--c-border);
+		background: transparent;
+	}
+
+	.sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
 		white-space: nowrap;
 	}
 

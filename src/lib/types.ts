@@ -91,6 +91,8 @@ export interface ItemType {
 	unit: string;
 	default_life: number | null;
 	notes: string | null;
+	/** numele fisierului poza; null daca articolul n-are poza */
+	image: string | null;
 	archived: number;
 	created_at: string;
 }

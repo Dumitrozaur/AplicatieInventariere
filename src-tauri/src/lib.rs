@@ -1,6 +1,7 @@
 mod alerts;
 mod backup;
 mod db;
+mod imagini;
 mod jurnal;
 mod notify;
 mod productie;
@@ -23,12 +24,20 @@ pub const DB_URL: &str = "sqlite:inventar.db";
 struct RutaCeruta(Mutex<Option<String>>);
 
 fn migrations() -> Vec<Migration> {
-    vec![Migration {
-        version: 1,
-        description: "schema initiala: inventar, mentenanta, task-uri, productie, alerte",
-        sql: include_str!("../migrations/001_init.sql"),
-        kind: MigrationKind::Up,
-    }]
+    vec![
+        Migration {
+            version: 1,
+            description: "schema initiala: inventar, mentenanta, task-uri, productie, alerte",
+            sql: include_str!("../migrations/001_init.sql"),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 2,
+            description: "poza articolului din inventar",
+            sql: include_str!("../migrations/002_imagini.sql"),
+            kind: MigrationKind::Up,
+        },
+    ]
 }
 
 /// Ridica fereastra principala, creand-o daca a fost distrusa.
@@ -151,6 +160,9 @@ pub fn run() {
             jurnal::jurnal_citeste,
             jurnal::jurnal_deschide,
             jurnal::jurnal_cale,
+            imagini::imagine_salveaza,
+            imagini::imagine_sterge,
+            imagini::imagini_director,
             productie::productie_adauga,
             productie::productie_sterge,
             productie::productie_cantitate
