@@ -1895,3 +1895,41 @@ aplice jurnalul.
 **Copia de siguranță a aplicației nu e afectată** — ea folosește `VACUUM INTO`,
 care trece prin SQLite și citește deci și WAL-ul. Greșeala era doar în felul în
 care mă uitam eu.
+
+### Vederea spațială — livrată pe 4 octombrie 2026
+
+Etapa 2 din planul de la punctul B. A mers mai simplu decât se anunța, din două
+motive găsite pe parcurs.
+
+**Nu s-a adus niciun motor 3D.** Traseul e numai linii, iar pentru linii ajunge o
+proiecție scrisă de mână. `three.js` ar fi adus materiale, lumini, plase și
+încărcătoare — nimic din ce îi trebuie unei polilinii — în schimbul unei dependințe
+mari într-o aplicație clădită pe ideea de a sta în 30 MB. Măsurat după livrare:
+**31,2 MB**, neschimbat.
+
+Hotărârea se reia **când vine modelul mașinii**, pentru că acela e o treabă cu
+totul alta: plase, lumini, ocluzie. Atunci va exista și ce măsura. Până una-alta,
+lecția lui `proiecte` și `part_tools` — amândouă create înaintea nevoii și rămase
+goale — se aplică și la dependințe.
+
+**Vederea de sus nu e un al doilea desenator.** E aceeași cameră la elevație 90°.
+Odată văzut asta, cele două moduri au ieșit dintr-o singură proiecție, iar
+comutatorul doar blochează camera deasupra.
+
+**Proiecția e ortografică, nu în perspectivă.** În perspectivă, două trăsături de
+aceeași mărime ies diferite pe ecran după cât sunt departe — pentru o piesă pe care
+vrei s-o măsori cu ochiul, e o minciună mică și supărătoare.
+
+Matematica stă în `src/lib/proiectie.ts`, modul pur, cu **16 teste**. Nu din
+pedanterie: desenul nu se poate citi automat, deci o greșeală de calcul s-ar fi
+văzut doar ca „arată cumva strâmb". Printre teste e și proba care deosebește
+ortograficul de perspectivă — aceeași cotă de 10 mm, la `z=0` și la `z=-500`, iese
+identică pe ecran.
+
+**Ce a mai intrat:** cutia de întindere desenată în spațiu, rotire cu mouse-ul,
+`Shift` pentru mutare, oprirea elevației la 89° (exact la 90 desenul turtește), și
+desenare din trei în trei puncte cât ții apăsat, ca rotirea să rămână lină pe
+programul de 50.000 de puncte. Scara de adâncime se recitește când schimbi tema,
+altfel ar rămâne cea pentru fundalul celălalt.
+
+**Ce rămâne pentru etapa 3:** modelul mașinii, în `.glb`.

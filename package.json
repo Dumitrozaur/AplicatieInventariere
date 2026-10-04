@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-    "test": "node scripts/test-schema.mjs && node scripts/test-productie.mjs && node scripts/test-taskuri.mjs && node scripts/test-alerte.mjs && node scripts/test-rapoarte.mjs && node scripts/test-programe.mjs",
+    "test": "node scripts/test-schema.mjs && node scripts/test-productie.mjs && node scripts/test-taskuri.mjs && node scripts/test-alerte.mjs && node scripts/test-rapoarte.mjs && node scripts/test-programe.mjs && node scripts/test-proiectie.mjs",
     "test:schema": "node scripts/test-schema.mjs",
     "test:productie": "node scripts/test-productie.mjs",
     "test:taskuri": "node scripts/test-taskuri.mjs",

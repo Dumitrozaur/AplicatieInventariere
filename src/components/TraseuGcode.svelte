@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { Traseu } from '$lib/programe';
+	// Matematica proiecției stă separat, într-un modul pur, ca să poată fi
+	// verificată din teste: desenul nu se poate citi automat, deci o greșeală de
+	// calcul s-ar vedea doar ca „arată cumva strâmb".
+	import { camera, centru as centrulCutiei, intindereEcran, proiecteaza } from '$lib/proiectie';
 
 	interface Props {
 		traseu: Traseu;
@@ -10,38 +14,67 @@
 
 	let { traseu, scula = null }: Props = $props();
 
+	/**
+	 * De ce nu există un motor 3D aici.
+	 *
+	 * Traseul e numai linii, iar pentru linii ajunge o proiecție scrisă de mână:
+	 * rotești, aduni, desenezi. Un motor ca three.js aduce materiale, lumini,
+	 * plase și încărcătoare — nimic din ce îi trebuie unei polilinii — în schimbul
+	 * unei dependințe mari într-o aplicație clădită pe ideea de a sta în 30 MB.
+	 *
+	 * Modelul mașinii, când va fi gata, e o treabă cu totul alta: plase, lumini,
+	 * ocluzie. Motorul se alege atunci, cu modelul în față și cu memoria măsurată,
+	 * nu ghicind acum.
+	 *
+	 * Vederea de sus nu e un al doilea desenator, e aceeași cameră la elevație
+	 * 90°. De aceea există o singură proiecție în fișierul ăsta.
+	 */
+
+	type Mod = '2d' | '3d';
+
 	let panza = $state<HTMLCanvasElement | null>(null);
 	let cutie = $state<HTMLDivElement | null>(null);
 
+	let mod = $state<Mod>('2d');
 	/** cât din traseu se arată, 0..1 — cursorul de parcurgere */
 	let pana = $state(1);
 	let aratRapide = $state(true);
+	let aratCutia = $state(true);
+
+	// camera
+	let azimut = $state(0); // rotire în jurul axei Z, în grade
+	let elevatie = $state(90); // 90 = exact de sus
 	let scara = $state(1);
 	let dx = $state(0);
 	let dy = $state(0);
+
 	let subCursor = $state<{ x: number; y: number } | null>(null);
 	let latime = $state(600);
 	let inalt = $state(380);
+	/** în timpul tragerii desenăm din N în N puncte, ca rotirea să rămână lină */
+	let calitate = $state(1);
 
 	/**
 	 * Câte benzi de adâncime.
 	 *
-	 * Culoarea se schimbă din bandă în bandă, nu din segment în segment: o pânză
-	 * care ar schimba culoarea la fiecare segment ar cere 50.000 de trasări pe
-	 * cadru. Cu 14 benzi sunt 14, iar ochiul nu vede diferența.
+	 * Culoarea se schimbă din bandă în bandă, nu din segment în segment: altfel
+	 * pânza ar cere 50.000 de trasări pe cadru. Cu 14 benzi sunt 14, iar ochiul nu
+	 * vede diferența.
 	 */
 	const BENZI = 14;
-	const PUNCTE_TOTAL = $derived(traseu.puncte);
 
 	const zMin = $derived(traseu.limite.z_min);
 	const zMax = $derived(traseu.limite.z_max);
-	const latimeReala = $derived(traseu.limite.x_max - traseu.limite.x_min);
-	const inaltReala = $derived(traseu.limite.y_max - traseu.limite.y_min);
+	const lX = $derived(traseu.limite.x_max - traseu.limite.x_min);
+	const lY = $derived(traseu.limite.y_max - traseu.limite.y_min);
+	const lZ = $derived(traseu.limite.z_max - traseu.limite.z_min);
+	const centru = $derived(centrulCutiei(traseu.limite));
 
 	// --- culorile, citite din tokens ---
 	let rampa = $state<string[]>([]);
 	let culoareRapid = $state('#999');
 	let culoareGrila = $state('#ddd');
+	let culoareSlab = $state('#bbb');
 
 	function citesteCulorile() {
 		const s = getComputedStyle(document.documentElement);
@@ -49,7 +82,8 @@
 			.map((i) => s.getPropertyValue(`--z-${i}`).trim())
 			.filter((c) => c.length > 0);
 		culoareRapid = s.getPropertyValue('--z-rapid').trim() || '#999';
-		culoareGrila = s.getPropertyValue('--c-border').trim() || '#ddd';
+		culoareGrila = s.getPropertyValue('--c-border-strong').trim() || '#ddd';
+		culoareSlab = s.getPropertyValue('--c-border').trim() || '#bbb';
 		rampa = opriri.length >= 2 ? interpoleaza(opriri, BENZI) : opriri;
 	}
 
@@ -75,57 +109,117 @@
 		return out;
 	}
 
-	// --- traseul, construit o dată în coordonate reale ---
+	// ---------------------------------------------------------------------
+	//  Proiecția
+	// ---------------------------------------------------------------------
+
+	// ---------------------------------------------------------------------
+	//  Construirea desenului
+	// ---------------------------------------------------------------------
+
 	let drumuriTaiere = $state<Path2D[]>([]);
 	let drumRapid = $state<Path2D | null>(null);
 
-	/**
-	 * Construiește traseul în coordonate de piesă, nu de ecran.
-	 *
-	 * Așa panoramarea și mărirea sunt doar o transformare a pânzei, nu o
-	 * reconstrucție: se reface numai când se mutare cursorul de parcurgere sau se
-	 * schimbă programul.
-	 */
 	function construieste() {
 		if (rampa.length === 0) return;
+		const m = camera(azimut, elevatie);
 		const taiere: Path2D[] = Array.from({ length: rampa.length }, () => new Path2D());
 		const rapid = new Path2D();
 		const interval = zMax - zMin;
-		let buget = Math.max(2, Math.round(PUNCTE_TOTAL * pana));
+		const pas = Math.max(1, Math.round(calitate));
+		let buget = Math.max(2, Math.round(traseu.puncte * pana));
 
 		for (const d of traseu.drumuri) {
 			const n = d.pts.length / 3;
 			if (buget <= 0) break;
-			const pana_aici = Math.min(n, buget);
-			buget -= pana_aici;
-			if (pana_aici < 2) continue;
+			const panaAici = Math.min(n, buget);
+			buget -= panaAici;
+			if (panaAici < 2) continue;
 
 			if (d.rapid) {
-				rapid.moveTo(d.pts[0], d.pts[1]);
-				for (let i = 1; i < pana_aici; i++) rapid.lineTo(d.pts[i * 3], d.pts[i * 3 + 1]);
+				if (!aratRapide) continue;
+				let [sx, sy] = proiecteaza(m, centru, d.pts[0], d.pts[1], d.pts[2]);
+				rapid.moveTo(sx, sy);
+				for (let i = pas; i < panaAici; i += pas) {
+					[sx, sy] = proiecteaza(m, centru, d.pts[i * 3], d.pts[i * 3 + 1], d.pts[i * 3 + 2]);
+					rapid.lineTo(sx, sy);
+				}
 				continue;
 			}
-			for (let i = 1; i < pana_aici; i++) {
-				const z = (d.pts[(i - 1) * 3 + 2] + d.pts[i * 3 + 2]) / 2;
-				const t = interval > 1e-6 ? (zMax - z) / interval : 0;
+
+			let [ax, ay] = proiecteaza(m, centru, d.pts[0], d.pts[1], d.pts[2]);
+			let zA = d.pts[2];
+			for (let i = pas; i < panaAici; i += pas) {
+				const k = i * 3;
+				const [bx, by] = proiecteaza(m, centru, d.pts[k], d.pts[k + 1], d.pts[k + 2]);
+				const zB = d.pts[k + 2];
+				const t = interval > 1e-6 ? (zMax - (zA + zB) / 2) / interval : 0;
 				const b = Math.min(rampa.length - 1, Math.max(0, Math.floor(t * rampa.length)));
-				taiere[b].moveTo(d.pts[(i - 1) * 3], d.pts[(i - 1) * 3 + 1]);
-				taiere[b].lineTo(d.pts[i * 3], d.pts[i * 3 + 1]);
+				taiere[b].moveTo(ax, ay);
+				taiere[b].lineTo(bx, by);
+				ax = bx;
+				ay = by;
+				zA = zB;
 			}
 		}
 		drumuriTaiere = taiere;
-		drumRapid = rapid;
+		drumRapid = aratRapide ? rapid : null;
 	}
 
-	function incadreaza() {
-		if (!panza || latimeReala <= 0 || inaltReala <= 0) return;
-		const margine = 28;
-		const sx = (latime - margine * 2) / latimeReala;
-		const sy = (inalt - margine * 2) / inaltReala;
-		scara = Math.min(sx, sy);
-		dx = latime / 2 - ((traseu.limite.x_min + traseu.limite.x_max) / 2) * scara;
-		// Y se întoarce: pe ecran crește în jos, pe masă crește în sus
-		dy = inalt / 2 + ((traseu.limite.y_min + traseu.limite.y_max) / 2) * scara;
+	/** Cutia care arată întinderea tăierilor — reperul pentru semifabricat. */
+	function deseneazaCutia(ctx: CanvasRenderingContext2D, m: ReturnType<typeof camera>) {
+		const l = traseu.limite;
+		const colturi: [number, number, number][] = [
+			[l.x_min, l.y_min, l.z_min],
+			[l.x_max, l.y_min, l.z_min],
+			[l.x_max, l.y_max, l.z_min],
+			[l.x_min, l.y_max, l.z_min],
+			[l.x_min, l.y_min, l.z_max],
+			[l.x_max, l.y_min, l.z_max],
+			[l.x_max, l.y_max, l.z_max],
+			[l.x_min, l.y_max, l.z_max]
+		];
+		const p = colturi.map(([x, y, z]) => proiecteaza(m, centru, x, y, z));
+		const jos: [number, number][] = [
+			[0, 1],
+			[1, 2],
+			[2, 3],
+			[3, 0]
+		];
+		const sus: [number, number][] = [
+			[4, 5],
+			[5, 6],
+			[6, 7],
+			[7, 4]
+		];
+		const stalpi: [number, number][] = [
+			[0, 4],
+			[1, 5],
+			[2, 6],
+			[3, 7]
+		];
+
+		ctx.setLineDash([4 / scara, 4 / scara]);
+		// Fundul cutiei e reperul cel mai folositor — acolo stă masa — deci e
+		// trasat mai apăsat decât restul.
+		ctx.strokeStyle = culoareGrila;
+		ctx.beginPath();
+		for (const [a, b] of jos) {
+			ctx.moveTo(p[a][0], p[a][1]);
+			ctx.lineTo(p[b][0], p[b][1]);
+		}
+		ctx.stroke();
+
+		if (mod === '3d' && lZ > 1e-6) {
+			ctx.strokeStyle = culoareSlab;
+			ctx.beginPath();
+			for (const [a, b] of [...sus, ...stalpi]) {
+				ctx.moveTo(p[a][0], p[a][1]);
+				ctx.lineTo(p[b][0], p[b][1]);
+			}
+			ctx.stroke();
+		}
+		ctx.setLineDash([]);
 	}
 
 	function deseneaza() {
@@ -141,21 +235,15 @@
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.clearRect(0, 0, latime, inalt);
 
-		// conturul zonei de lucru, ca referință pentru semifabricat
+		const m = camera(azimut, elevatie);
 		ctx.save();
+		// Y crește în sus pe masă și în jos pe ecran, deci scara pe Y e negativă.
 		ctx.setTransform(dpr * scara, 0, 0, -dpr * scara, dpr * dx, dpr * dy);
 		ctx.lineWidth = 1 / scara;
-		ctx.strokeStyle = culoareGrila;
-		ctx.setLineDash([4 / scara, 4 / scara]);
-		ctx.strokeRect(
-			traseu.limite.x_min,
-			traseu.limite.y_min,
-			latimeReala,
-			inaltReala
-		);
-		ctx.setLineDash([]);
 
-		if (aratRapide && drumRapid) {
+		if (aratCutia) deseneazaCutia(ctx, m);
+
+		if (drumRapid) {
 			ctx.lineWidth = 1 / scara;
 			ctx.strokeStyle = culoareRapid;
 			ctx.setLineDash([3 / scara, 3 / scara]);
@@ -172,62 +260,126 @@
 		ctx.restore();
 	}
 
+	/** Încadrează desenul, pentru camera de acum. */
+	function incadreaza() {
+		if (!panza) return;
+		const m = camera(azimut, elevatie);
+		const { hMin, hMax, vMin, vMax } = intindereEcran(traseu.limite, m, centru);
+		const margine = 30;
+		const w = Math.max(1e-6, hMax - hMin);
+		const h = Math.max(1e-6, vMax - vMin);
+		scara = Math.min((latime - margine * 2) / w, (inalt - margine * 2) / h);
+		dx = latime / 2 - ((hMin + hMax) / 2) * scara;
+		dy = inalt / 2 + ((vMin + vMax) / 2) * scara;
+	}
+
+	function schimbaModul(nou: Mod) {
+		mod = nou;
+		if (nou === '2d') {
+			azimut = 0;
+			elevatie = 90;
+		} else if (elevatie > 85) {
+			// o vedere de trei sferturi, nu una lipită de verticală
+			azimut = -35;
+			elevatie = 55;
+		}
+		incadreaza();
+	}
+
 	onMount(() => {
 		citesteCulorile();
 		const obs = new ResizeObserver(() => {
 			if (!cutie) return;
 			latime = Math.max(260, cutie.clientWidth);
-			inalt = Math.max(240, Math.round(cutie.clientWidth * 0.62));
+			inalt = Math.max(260, Math.round(cutie.clientWidth * 0.62));
 			incadreaza();
-			deseneaza();
 		});
 		if (cutie) obs.observe(cutie);
-		return () => obs.disconnect();
+
+		// Tema se poate schimba din Setări cât fișa e deschisă; scara de adâncime
+		// trebuie recitită, altfel ar rămâne cea pentru fundalul celălalt.
+		const temaObs = new MutationObserver(citesteCulorile);
+		temaObs.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ['data-theme']
+		});
+		const sistem = window.matchMedia('(prefers-color-scheme: dark)');
+		sistem.addEventListener('change', citesteCulorile);
+
+		return () => {
+			obs.disconnect();
+			temaObs.disconnect();
+			sistem.removeEventListener('change', citesteCulorile);
+		};
 	});
 
-	// reconstruim doar când se schimbă programul, parcurgerea sau culorile
+	// Desenul se reconstruiește când se schimbă camera, parcurgerea sau culorile.
+	// Scara și deplasarea NU intră aici: ele sunt doar o transformare a pânzei.
 	$effect(() => {
-		void traseu;
-		void pana;
-		void rampa;
+		void [traseu, pana, rampa, azimut, elevatie, aratRapide, calitate];
 		construieste();
 	});
 
-	// redesenăm la orice schimbare de transformare sau de conținut
 	$effect(() => {
-		void [drumuriTaiere, drumRapid, scara, dx, dy, aratRapide, latime, inalt];
+		void [drumuriTaiere, drumRapid, scara, dx, dy, latime, inalt, aratCutia, mod];
 		deseneaza();
 	});
 
-	// --- panoramare și mărire ---
+	// Un program nou se încadrează singur; panoramarea de dinainte n-ar avea sens
+	// pe altă piesă.
+	$effect(() => {
+		void traseu;
+		incadreaza();
+	});
+
+	// ---------------------------------------------------------------------
+	//  Mouse
+	// ---------------------------------------------------------------------
+
 	let trag = false;
+	let mut = false; // mutare, nu rotire
 	let ultimX = 0;
 	let ultimY = 0;
 
 	function apasare(e: PointerEvent) {
 		trag = true;
+		// în 2D nu există ce roti, deci tragerea mută întotdeauna
+		mut = mod === '2d' || e.shiftKey || e.button === 1;
 		ultimX = e.clientX;
 		ultimY = e.clientY;
+		if (!mut) calitate = 3;
 		(e.target as HTMLElement).setPointerCapture?.(e.pointerId);
 	}
 
 	function mutare(e: PointerEvent) {
 		const c = panza;
-		if (c) {
+		if (c && mod === '2d') {
 			const r = c.getBoundingClientRect();
 			subCursor = {
-				x: (e.clientX - r.left - dx) / scara,
-				y: -(e.clientY - r.top - dy) / scara
+				x: (e.clientX - r.left - dx) / scara + centru.x,
+				y: -(e.clientY - r.top - dy) / scara + centru.y
 			};
+		} else {
+			subCursor = null;
 		}
 		if (!trag) return;
-		dx += e.clientX - ultimX;
-		dy += e.clientY - ultimY;
+		const px = e.clientX - ultimX;
+		const py = e.clientY - ultimY;
 		ultimX = e.clientX;
 		ultimY = e.clientY;
+		if (mut) {
+			dx += px;
+			dy += py;
+		} else {
+			azimut = (azimut - px * 0.4) % 360;
+			// elevația se oprește înainte de verticală: exact la 90° desenul
+			// turtește și nu se mai înțelege ce se întâmplă
+			elevatie = Math.min(89, Math.max(-89, elevatie + py * 0.3));
+		}
 	}
 
 	function ridicare() {
+		if (trag && !mut) calitate = 1;
 		trag = false;
 	}
 
@@ -240,8 +392,8 @@
 		const my = e.clientY - r.top;
 		const f = e.deltaY < 0 ? 1.15 : 1 / 1.15;
 		const nou = Math.min(400, Math.max(0.02, scara * f));
-		// mărim în jurul cursorului, nu al centrului: altfel detaliul pe care
-		// te uiți fuge de sub mouse
+		// mărim în jurul cursorului, nu al centrului: altfel detaliul pe care te
+		// uiți fuge de sub mouse
 		dx = mx - ((mx - dx) * nou) / scara;
 		dy = my - ((my - dy) * nou) / scara;
 		scara = nou;
@@ -266,16 +418,23 @@
 				subCursor = null;
 			}}
 			onwheel={rotita}
-			aria-label="Traseul sculei, vedere de sus"
+			aria-label="Traseul sculei, {mod === '2d' ? 'vedere de sus' : 'vedere spațială'}"
 		></canvas>
 
 		<div class="colt">
 			{#if scula}<div class="scula">{scula}</div>{/if}
-			<div>{nr(latimeReala, 0)} × {nr(inaltReala, 0)} mm</div>
+			<div>{nr(lX, 0)} × {nr(lY, 0)} × {nr(lZ)} mm</div>
 			<div class="moale">adâncime {nr(zMin)} … {nr(zMax)} mm</div>
-			{#if subCursor}
+			{#if mod === '3d'}
+				<div class="moale mono">rotit {nr(azimut, 0)}° · înclinat {nr(elevatie, 0)}°</div>
+			{:else if subCursor}
 				<div class="cursor mono">X {nr(subCursor.x)} Y {nr(subCursor.y)}</div>
 			{/if}
+		</div>
+
+		<div class="comutator" role="group" aria-label="Felul vederii">
+			<button class:activ={mod === '2d'} onclick={() => schimbaModul('2d')}>De sus</button>
+			<button class:activ={mod === '3d'} onclick={() => schimbaModul('3d')}>Spațial</button>
 		</div>
 
 		<div class="legenda">
@@ -297,11 +456,17 @@
 			<span class="proc mono">{Math.round(pana * 100)}%</span>
 		</label>
 		<label class="bif"><input type="checkbox" bind:checked={aratRapide} /> Deplasări rapide</label>
-		<button onclick={() => { incadreaza(); deseneaza(); }}>Încadrează</button>
+		<label class="bif"><input type="checkbox" bind:checked={aratCutia} /> Întinderea</label>
+		<button onclick={incadreaza}>Încadrează</button>
 	</div>
 
 	<p class="nota">
-		Trage ca să muți, rotița ca să mărești. Vedere de sus; adâncimea e în culoare.
+		{#if mod === '2d'}
+			Trage ca să muți, rotița ca să mărești. Vedere de sus; adâncimea e în culoare.
+		{:else}
+			Trage ca să rotești, <kbd>Shift</kbd> + trage ca să muți, rotița ca să mărești. Proiecție
+			ortografică: o cotă de 10 mm arată la fel oriunde în desen.
+		{/if}
 		{#if traseu.trunchiat}
 			<strong>Desenul e trunchiat</strong> — programul are mai multe puncte decât se pot arăta.
 		{/if}
@@ -366,6 +531,34 @@
 		padding-top: 2px;
 	}
 
+	.comutator {
+		position: absolute;
+		top: var(--sp-2);
+		right: var(--sp-2);
+		display: flex;
+		gap: 2px;
+		background: color-mix(in srgb, var(--c-surface) 86%, transparent);
+		border: 1px solid var(--c-border);
+		border-radius: var(--r-md);
+		padding: 2px;
+	}
+
+	.comutator button {
+		border: none;
+		background: transparent;
+		color: var(--c-text-muted);
+		font-size: var(--fs-xs);
+		padding: 3px var(--sp-2);
+		border-radius: var(--r-sm);
+		cursor: pointer;
+	}
+
+	.comutator button.activ {
+		background: var(--c-accent-fill);
+		color: var(--c-accent-ink);
+		font-weight: var(--fw-medium);
+	}
+
 	.legenda {
 		position: absolute;
 		bottom: var(--sp-2);
@@ -422,7 +615,7 @@
 		display: flex;
 		align-items: center;
 		gap: var(--sp-2);
-		flex: 1 1 260px;
+		flex: 1 1 240px;
 		min-width: 0;
 	}
 
@@ -443,6 +636,7 @@
 		align-items: center;
 		gap: var(--sp-2);
 		cursor: pointer;
+		white-space: nowrap;
 	}
 
 	.comenzi button {
@@ -460,6 +654,14 @@
 		margin: 0;
 		font-size: var(--fs-xs);
 		color: var(--c-text-muted);
+	}
+
+	kbd {
+		font-family: var(--font-mono);
+		font-size: 10px;
+		border: 1px solid var(--c-border-strong);
+		border-radius: 3px;
+		padding: 0 3px;
 	}
 
 	.mono {
