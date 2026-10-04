@@ -1755,3 +1755,143 @@ Bugul 003 nu ține de niciuna și se repară independent, cât mai repede.
 | Editarea G-code-ului în aplicație | un catalog nu e un editor; corectura se face în CAM |
 | Trimiterea directă la CNC | mașinile iau de pe stick; nu umblăm la ele |
 | Restul planului 1.3.0 | rămâne scris, după catalog |
+
+
+---
+---
+
+# Cerut pe 4 octombrie, seara — de pus în plan
+
+Două lucruri cerute după ce P1 a fost instalată și folosită. Notate acum, nu
+programate: ordinea și versiunea se hotărăsc la sesiunea următoare.
+
+## Cum arată prima folosire reală
+
+Util pentru amândouă punctele de mai jos: după instalare au intrat în catalog
+**cinci programe**, toate verificate, toate pe `Vertex Machinery #1`:
+
+| | Program | Sculă | Turație | Mărime |
+|---|---|---|---|---|
+| 1 | `1diModelareNEW` | ⌀22 ball end mill | 15000 | 3,2 MB |
+| 2 | `2diZgusaturaNEW` | ⌀10 ball end mill | 5000 | 22 KB |
+| 3 | `3diFileuNEW` | ⌀1.2 bullnose end mill | 5000 | 23 KB |
+| 4 | `4diFuriNEW` | ⌀0.9 bullnose end mill | 15000 | 229 KB |
+| 5 | `5diDecupajNEW` | ⌀4 bullnose end mill | 5000 | 32 KB |
+
+**Sunt numerotate 1–5, adică o succesiune de rulare.** O piesă, cinci programe, o
+sculă fiecare — exact modelul pe care l-am ales la P1, confirmat de prima folosire.
+Și tocmai de asta P2 (proiecte cu ordine) e pasul firesc următor.
+
+Observat în treacăt: `z_min` lipsește la toate cinci. Sunt fișiere `.nc` din postul
+Vertex, care nu emite `ZMIN` — se potrivește cu măsurătoarea de dinainte, unde 722
+din 873 aveau adâncimea, deci vreo 150 nu. Nu e un defect al parserului.
+
+Și, iarăși, versiunea scrisă în nume: sufixul `NEW` la toate cinci. Exact problema
+pe care catalogul o ia pe cont propriu.
+
+---
+
+## A. Categorii și subcategorii pentru programe
+
+**Cerința, în cuvintele tale:** „să adaug pe categorii și subcategorii programele
+pentru o sortare mai bună, un exemplu ar fi *Gâturi* și subcategorii ar fi
+*Vioară*, *Violoncel*, *Contrabas*."
+
+**Lucrul important: ierarhia asta există deja în datele tale.** Nu trebuie
+inventată, trebuie arătată. Catalogul de producție are acum:
+
+| Categorie (`part_categories`) | Piese (`parts`) |
+|---|---|
+| Gâturi de instrumente. | Gât Vioară, Gât Violoncel, Gât Contrabas |
+| Fețe de instrumente | — |
+| Spate de instrumente | — |
+| Cordare | — |
+| Căluse | — |
+
+Adică exact `Gâturi → Vioară / Violoncel / Contrabas`.
+
+Iar **P2 leagă programul de o piesă**, deci un program ar moșteni din start
+`Gâturi de instrumente → Gât Vioară`. Cele cinci programe de mai sus ar sta
+împreună sub `Gât Vioară`, în ordinea 1–5.
+
+**Deci ce rămâne de făcut, concret:**
+
+1. **Ecranul Programe să arate și să filtreze pe ierarhia asta** — un arbore sau
+   niște filtre în cascadă: alegi *Gâturi*, apoi *Gât Vioară*, și vezi doar
+   programele lor. Asta lipsește cu adevărat; restul e deja în bază.
+2. Cele patru categorii cu zero piese (Fețe, Spate, Cordare, Căluse) se vor umple
+   pe măsură ce cataloghezi programele lor. P2 prevede deja **crearea piesei din
+   mers**, din formularul proiectului, exact ca să nu te trimită prin altă pagină.
+
+**Întrebarea deschisă, de lămurit înainte de implementare:** ajung două niveluri
+de taxonomie, sau vrei trei? Cu două niveluri ierarhia e
+`Gâturi → Gât Vioară → cele 5 programe`, și cred că asta acoperă exemplul tău. Dacă
+însă ai mai multe variante pentru *același* gât de vioară — alt șablon, altă
+mașină, alt semifabricat — ar trebui un nivel în plus, iar atunci `part_categories`
+ar primi un părinte propriu (o coloană care arată spre altă categorie), ceea ce ar
+folosi și modulului de producție, nu doar programelor.
+
+Nu hotărăsc singur: schimbarea e mică dacă o facem la timp și neplăcută dacă o
+facem după ce ai introdus tot.
+
+---
+
+## B. Simularea traseului sculei
+
+**Cerința:** „să simulez programul ales pentru a vedea toolpathing-ul într-o arie,
+după ce termin de proiectat modelul 3D al mașinăriei."
+
+E cea mai mare funcție cerută până acum și își merită versiunea proprie. Ce am
+aflat deja și contează pentru ea:
+
+**Parserul de acum citește doar capul fișierului** — 64 KB, cât să prindă antetul.
+O simulare are nevoie de tot fișierul. Programul tău `1diModelareNEW` are **3,2 MB**,
+adică de ordinul a o sută de mii de linii de mișcare. Deci nu se citește la fel:
+trebuie o comandă separată care parcurge fișierul întreg și întoarce traseul.
+
+**Dialectul tău nu e G-code de manual.** În fișiere apar `G990`, `M48`, `G96`,
+`G805`, `G52 L1`, `G46`, `G47` — coduri ale controlerului, nu ale standardului.
+Regula de proiectare: **codurile necunoscute se ignoră, nu se refuză fișierul.** Un
+simulator care se oprește la primul cod pe care nu-l știe n-ar porni niciodată pe
+programele tale.
+
+Ce trebuie interpretat de fapt pentru traseu: `G0`/`G1` (drepte), `G2`/`G3` (arce),
+planul activ (`G17`), unitățile (`G21`, milimetri la tine) și dacă pozițiile sunt
+absolute sau relative (`G90`/`G91`).
+
+**Propunere de etapizare**, pentru ca ceva folositor să apară devreme:
+
+1. **Vedere de sus, în 2D.** Traseul desenat ca o polilinie, cu întinderea pe X și
+   Y. Ieftină, și răspunde deja la „ce face programul ăsta?" și „ce semifabricat
+   îmi trebuie?". Se poate face fără niciun model 3D.
+2. **3D, doar traseul**, cu adâncimea pe Z și culoare după sculă sau după ordinea
+   operației.
+3. **Mașina în jurul traseului**, cu modelul tău.
+
+**Un lucru de făcut acum, cât proiectezi:** exportă modelul mașinii în **glTF**
+(fișier `.glb`). Ăsta se încarcă direct într-o pagină web, cum e interfața
+aplicației, și păstrează structura pe piese — deci ai putea aprinde sau stinge
+părți din mașină. `STL` merge și el, dar e o singură coajă fără materiale și fără
+piese separate, deci ar trebui refăcut mai târziu. Dacă afli acum, nu pierzi munca.
+
+**Despre memorie:** vizualizarea trăiește doar cât e fereastra deschisă, deci cei
+30 MB din tray nu se schimbă. Dar traseul unui program de 3,2 MB plus modelul
+mașinii vor urca memoria ferestrei, și va trebui măsurat, nu presupus — ca peste
+tot în proiectul ăsta.
+
+---
+
+## Lucru de metodă, prins astăzi
+
+Verificările mele de până acum copiau doar `inventar.db` ca să mă uit în baza
+reală fără să ating aplicația pornită. **Greșit: baza e în mod WAL.** Fișierele
+`inventar.db-wal` și `inventar.db-shm` țin scrierile recente, iar o copie doar a
+primului fișier dă un instantaneu învechit — exact așa „dispăruseră" cele cinci
+programe importate și tabelul `programe` cu totul.
+
+Corect: se copiază toate trei, sau se deschide baza prin SQLite și o lași să
+aplice jurnalul.
+
+**Copia de siguranță a aplicației nu e afectată** — ea folosește `VACUUM INTO`,
+care trece prin SQLite și citește deci și WAL-ul. Greșeala era doar în felul în
+care mă uitam eu.
