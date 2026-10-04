@@ -22,6 +22,7 @@
 		{ href: '/', label: 'Panou de control' },
 		{ href: '/inventar', label: 'Inventar' },
 		{ href: '/productie', label: 'Producție' },
+		{ href: '/programe', label: 'Programe' },
 		{ href: '/taskuri', label: 'Task-uri', insigna: () => nrScadente },
 		{ href: '/alerte', label: 'Alerte', insigna: () => nrAlerte },
 		{ href: '/rapoarte', label: 'Rapoarte' }
