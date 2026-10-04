@@ -39,6 +39,13 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # Copia de siguranta e o arhiva: baza de date impreuna cu folderul de imagini.
 # O copie care acopera doar jumatate din date da o incredere nejustificata.
 zip = { version = "2", default-features = false, features = ["deflate"] }
+# Alegerea folderului de unde se importa programele de CNC si a celui in care se
+# copiaza pe stick. Fara dialogul sistemului ar trebui lipita calea de mana.
+tauri-plugin-dialog = "2"
+# Amprenta programelor verificate. Doua roluri: numele fisierului din magazie
+# (deci doua programe cu acelasi nume original nu se pot ciocni) si dovada ca
+# fisierul-sursa nu s-a schimbat de cand i-ai dat unda verde.
+sha2 = "0.10"
 
 # Plugin-uri care exista doar pe desktop (nu pe Android/iOS)
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]

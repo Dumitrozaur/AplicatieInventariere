@@ -1591,6 +1591,40 @@ Dacă după ce-l folosești vrei totuși bifare automată, e o linie de cod.
 
 ---
 
+## Corectie la masuratori — 4 octombrie, seara
+
+Cifrele din capitolul de mai sus au fost luate cu o expresie regulata scrisa
+repede, in PowerShell. Parserul adevarat, rulat pe aceleasi foldere, da altceva —
+si e important sa stea scris, fiindcă schimba cat de mult ai de completat de mana:
+
+| | Masurat dimineata | Parserul real |
+|---|---|---|
+| Fisiere gasite | 859 | **880** (mai adanc: 12 niveluri, nu 6) |
+| Cu antet citibil | 754 (88%) | **873 (99,2%)** |
+| Fisiere binare | ~53 | **6** |
+| Text fara antet | — | **1** |
+| Semnaturi distincte | 48 (nenormalizate) | **50** (normalizate) |
+
+**Cei 88% erau limitarea mea, nu a fisierelor.** Expresia mea cerea forma exacta
+`T<n> D=.. CR=.. - ZMIN=.. - descriere` si pica la orice abatere. Parserul desparte
+pe " - " si accepta lipsa lui `CR=` sau `ZMIN=`, deci citeste practic tot.
+
+Consecinta practica: **nu ai de completat aproape nimic de mana.** Din 880 de
+fisiere, 7 n-au antet — 6 binare si unul text.
+
+Mai mult: toate cele 873 au si **nume** declarat si **turatie**, iar 722 au si
+`ZMIN`. Deci adancimea maxima vine gratis la 82% din programe.
+
+Si o scula pe care masuratoarea de dimineata o ratase complet: **„1.5 tapered
+mill", 71 de apariții** — a treia cea mai folosita. Expresia mea n-o prindea.
+Conteaza, pentru ca ai in inventar `Tappered (0.25/0.5/0.75/1)*3.175`, deci exista
+ce potrivi.
+
+Dialectele, pe toata colectia: **136** `.cnc`, **594** `.nc`, **150** `.tap`. Cele
+136 de `.cnc` sunt exact folderul `Coduri Bune` si vecinii lui.
+
+---
+
 ## P1. Importul și catalogul
 
 Prima fază trebuie să fie folositoare singură, de la un cap la altul: dai un folder,

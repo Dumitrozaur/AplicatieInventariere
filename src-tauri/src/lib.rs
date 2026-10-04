@@ -1,10 +1,12 @@
 mod alerts;
 mod backup;
 mod db;
+pub mod gcode;
 mod imagini;
 mod jurnal;
 mod notify;
 mod productie;
+mod programe;
 mod scheduler;
 mod tray;
 
@@ -41,6 +43,12 @@ fn migrations() -> Vec<Migration> {
             version: 3,
             description: "sculele necesare unei piese",
             sql: include_str!("../migrations/003_scule_piesa.sql"),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 4,
+            description: "catalogul programelor de CNC verificate",
+            sql: include_str!("../migrations/004_programe.sql"),
             kind: MigrationKind::Up,
         },
     ]
@@ -154,6 +162,8 @@ pub fn run() {
         )
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        // Alegerea folderului de import si a celui in care se copiaza programele.
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             ruta_ceruta,
             reimprospateaza_badge,
@@ -171,7 +181,14 @@ pub fn run() {
             imagini::imagini_director,
             productie::productie_adauga,
             productie::productie_sterge,
-            productie::productie_cantitate
+            productie::productie_cantitate,
+            programe::programe_scaneaza,
+            programe::program_importa,
+            programe::program_fisier_sterge,
+            programe::program_cap,
+            programe::program_exporta,
+            programe::program_deschide_sursa,
+            programe::programe_director
         ])
         .setup(|app| {
             let handle = app.handle().clone();
