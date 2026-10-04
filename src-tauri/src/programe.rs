@@ -19,6 +19,7 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use crate::gcode;
 use crate::jurnal;
+use crate::traseu;
 
 /// Extensiile socotite program de CNC. Masurat pe discul real: `.nc`, `.tap` si
 /// `.cnc` acopera tot, dar le lasam si pe celelalte obisnuite, ca sa nu trebuiasca
@@ -375,6 +376,40 @@ pub fn program_deschide_sursa(cale: String) -> Result<(), String> {
 #[tauri::command]
 pub fn programe_director(app: AppHandle) -> Result<String, String> {
     Ok(director(&app)?.to_string_lossy().to_string())
+}
+
+/// Citeste traseul sculei din programul pastrat in magazie.
+///
+/// Se citeste fisierul **intreg**, nu capul lui ca la antet: traseul e tot
+/// programul. Cel mai mare din atelier are 3,2 MB, deci citirea si interpretarea
+/// se fac in Rust, nu in interfata — altfel s-ar trimite megaocteti de text prin
+/// punte, ca sa fie despicati in JavaScript.
+///
+/// Ce se intoarce e deja strans: miscarile colineare se string, arcele se desfac
+/// in segmente, iar punctele de prisos dispar. Interfata primeste cateva mii de
+/// numere, nu sute de mii.
+#[tauri::command]
+pub async fn program_traseu(app: AppHandle, fisier: String) -> Result<traseu::Traseu, String> {
+    nume_curat(&fisier)?;
+    let cale = director(&app)?.join(&fisier);
+    let octeti = fs::read(&cale).map_err(|e| format!("nu pot citi programul: {e}"))?;
+
+    // `from_utf8_lossy`: un octet strain dintr-un comentariu cu diacritice n-are
+    // voie sa impiedice desenarea intregului traseu.
+    let text = String::from_utf8_lossy(&octeti);
+    let t = traseu::citeste(&text);
+
+    jurnal::scrie(
+        "programe",
+        &format!(
+            "traseu {fisier}: {} linii, {} puncte, {} drumuri{}",
+            t.linii,
+            t.puncte,
+            t.drumuri.len(),
+            if t.trunchiat { " (trunchiat)" } else { "" }
+        ),
+    );
+    Ok(t)
 }
 
 #[cfg(test)]

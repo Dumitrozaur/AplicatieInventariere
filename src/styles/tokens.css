@@ -74,6 +74,21 @@
     --c-st-reparatie:    #a4326b;
     --c-st-casat:        var(--c-text-faint);
 
+    /* Adancimea traseului de CNC — scara secventiala, o singura nuanta.
+       Adancimea e o MARIME, iar marimile se citesc din luminozitate: ochiul
+       ordoneaza fara efort trepte de la deschis la inchis, dar n-are cum sa
+       ordoneze nuante. Un curcubeu ar parea mai vesel si ar minti.
+       Verificata cu scripts/validate_palette.js pe suprafata #fffefa:
+       monotona, trepte vizibile, capatul deschis la 2,09:1. */
+    --z-1: #86b6ef;   /* superficial */
+    --z-2: #5598e7;
+    --z-3: #256abf;
+    --z-4: #184f95;
+    --z-5: #0d366b;   /* adanc */
+    /* Deplasarile rapide nu sunt o marime, ci alt FEL de miscare, deci nu iau
+       o treapta din scara: stau in cerneala stearsa si, pe deasupra, punctate. */
+    --z-rapid: #918a76;
+
     /* ---------- Serii pentru grafice ----------
        Ordinea NU e decorativa: e mecanismul care tine culorile distincte pentru
        daltonism. Validata cu scriptul, pe fundalurile reale ale aplicatiei,
@@ -157,6 +172,17 @@
         --c-surface-hover: #2f3540;
         --c-sidebar:       #14181e;
 
+        /* Adancimea traseului de CNC. Pe fundal intunecat scara se intoarce, ca
+           „mai adanc" sa rămână „mai vizibil". Nu e o inversare automata:
+           treptele sunt alese si verificate separat, pe suprafata #232830, unde
+           capatul dinspre fundal da 2,75:1. */
+        --z-1: #256abf;   /* superficial */
+        --z-2: #3987e5;
+        --z-3: #6da7ec;
+        --z-4: #9ec5f4;
+        --z-5: #cde2fb;   /* adanc */
+        --z-rapid: #6b6553;
+
         --c-text:          #ebe7da;
         --c-text-muted:    #949aa5;
         --c-text-faint:    #6d7480;
@@ -220,6 +246,17 @@
     --c-surface-2:     #2b313a;
     --c-surface-hover: #2f3540;
     --c-sidebar:       #14181e;
+
+    /* Adancimea traseului de CNC. Pe fundal intunecat scara se intoarce, ca
+       „mai adanc" sa rămână „mai vizibil". Nu e o inversare automata:
+       treptele sunt alese si verificate separat, pe suprafata #232830, unde
+       capatul dinspre fundal da 2,75:1. */
+    --z-1: #256abf;   /* superficial */
+    --z-2: #3987e5;
+    --z-3: #6da7ec;
+    --z-4: #9ec5f4;
+    --z-5: #cde2fb;   /* adanc */
+    --z-rapid: #6b6553;
 
     --c-text:          #ebe7da;
     --c-text-muted:    #949aa5;

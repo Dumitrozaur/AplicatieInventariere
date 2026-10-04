@@ -372,6 +372,62 @@ export function directorMagazie(): Promise<string> {
 }
 
 // ---------------------------------------------------------------------------
+//  Traseul sculei
+// ---------------------------------------------------------------------------
+
+/** Un drum neîntrerupt al sculei, de același fel. */
+export interface Drum {
+	/** `true` = deplasare rapidă (G0), fără tăiere */
+	rapid: boolean;
+	/** coordonatele înlănțuite: x, y, z, x, y, z… */
+	pts: number[];
+}
+
+export interface Limite {
+	x_min: number;
+	x_max: number;
+	y_min: number;
+	y_max: number;
+	z_min: number;
+	z_max: number;
+}
+
+export interface Traseu {
+	drumuri: Drum[];
+	/**
+	 * Limitele se iau DOAR din mișcările de tăiere.
+	 *
+	 * Deplasările rapide urcă la cota de retragere — s-a măsurat un program real
+	 * care urcă la Z=80 fără ca piesa să aibă 80 mm. Dacă s-ar măsura și ele,
+	 * răspunsul la „ce semifabricat îmi trebuie?" ar fi mereu mai mare decât
+	 * realitatea.
+	 */
+	limite: Limite;
+	puncte: number;
+	linii: number;
+	taieri: number;
+	/** `true` când s-a atins plafonul de puncte și desenul e incomplet */
+	trunchiat: boolean;
+	/** programul e în toli; cotele au fost prefăcute în milimetri */
+	toli: boolean;
+	/** coduri întâlnite și trecute cu vederea — G54, M3, M30 și rudele lor */
+	ignorate: string[];
+}
+
+/**
+ * Citește traseul sculei din programul păstrat în magazie.
+ *
+ * Fișierul se citește **întreg**, nu doar capul lui ca la antet, și se
+ * interpretează în Rust: cel mai mare program din atelier are 3,2 MB și 135.000
+ * de linii, iar trimiterea lui ca text prin punte doar ca să fie despicat în
+ * JavaScript ar fi risipă. Ce se întoarce e deja strâns — mișcările coliniare
+ * se strâng, arcele se desfac în segmente.
+ */
+export function traseuProgram(fisier: string): Promise<Traseu> {
+	return invoke<Traseu>('program_traseu', { fisier });
+}
+
+// ---------------------------------------------------------------------------
 //  Ajutoare de afisare
 // ---------------------------------------------------------------------------
 

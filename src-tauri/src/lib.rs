@@ -8,6 +8,7 @@ mod notify;
 mod productie;
 mod programe;
 mod scheduler;
+pub mod traseu;
 mod tray;
 
 use std::sync::Mutex;
@@ -194,7 +195,8 @@ pub fn run() {
             programe::program_cap,
             programe::program_exporta,
             programe::program_deschide_sursa,
-            programe::programe_director
+            programe::programe_director,
+            programe::program_traseu
         ])
         .setup(|app| {
             let handle = app.handle().clone();

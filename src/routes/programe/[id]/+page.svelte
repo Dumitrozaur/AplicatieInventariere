@@ -5,6 +5,7 @@
 	import { open } from '@tauri-apps/plugin-dialog';
 	import Button from '../../../components/Button.svelte';
 	import Field from '../../../components/Field.svelte';
+	import TraseuGcode from '../../../components/TraseuGcode.svelte';
 	import {
 		capProgram,
 		deleteProgram,
@@ -15,6 +16,8 @@
 		sculaText,
 		setStareProgram,
 		STARE_LABEL,
+		traseuProgram,
+		type Traseu,
 		atribuiePiesa,
 		updateProgram,
 		type ProgramRow,
@@ -26,6 +29,9 @@
 
 	let p = $state<ProgramRow | null>(null);
 	let cod = $state('');
+	let traseu = $state<Traseu | null>(null);
+	let traseuEroare = $state('');
+	let citescTraseu = $state(false);
 	let masini = $state<UnitOptiune[]>([]);
 	let piese = $state<PartRow[]>([]);
 	let incarc = $state(true);
@@ -55,6 +61,17 @@
 				// Codul se citeste din MAGAZIE, nu de la calea originala: fisa trebuie
 				// sa arate programul verificat, nu ce s-a intamplat sa fie pe disc azi.
 				cod = await capProgram(prog.fisier, 80).catch(() => '');
+				// Traseul se citeste separat si fara sa opreasca fisa: la 135.000 de
+				// linii durata e de zeci de milisecunde, dar daca totusi esueaza,
+				// restul paginii trebuie sa rămână folositor.
+				citescTraseu = true;
+				try {
+					traseu = await traseuProgram(prog.fisier);
+				} catch (e) {
+					traseuEroare = e instanceof Error ? e.message : String(e);
+				} finally {
+					citescTraseu = false;
+				}
 			}
 			eroare = '';
 		} catch (e) {
@@ -225,6 +242,22 @@
 		</form>
 	{/if}
 
+	<section class="panou">
+		<h2>Traseul sculei</h2>
+		{#if citescTraseu}
+			<p class="nota">Se citește programul…</p>
+		{:else if traseu && traseu.puncte > 1}
+			<TraseuGcode {traseu} scula={p.citit ? sculaText(p) : null} />
+		{:else if traseuEroare}
+			<p class="nota">Nu am putut citi traseul: {traseuEroare}</p>
+		{:else}
+			<p class="nota">
+				Programul n-are mișcări pe care să le desenez. Dacă e un fișier binar, codul nu poate fi
+				citit deloc.
+			</p>
+		{/if}
+	</section>
+
 	<div class="panouri">
 		<section class="panou">
 			<h2>Ce spune codul</h2>
@@ -284,6 +317,24 @@
 				<dd class="mono">{p.dialect ?? '—'}</dd>
 				<dt>Mărime</dt>
 				<dd>{kb(p.octeti)}</dd>
+				{#if traseu}
+					<dt>Linii de cod</dt>
+					<dd>{traseu.linii.toLocaleString('ro-RO')}</dd>
+					<dt>Mișcări de tăiere</dt>
+					<dd>{traseu.taieri.toLocaleString('ro-RO')}</dd>
+					<dt>Întindere</dt>
+					<dd>
+						{(traseu.limite.x_max - traseu.limite.x_min).toFixed(0)} ×
+						{(traseu.limite.y_max - traseu.limite.y_min).toFixed(0)} ×
+						{(traseu.limite.z_max - traseu.limite.z_min).toFixed(1)} mm
+					</dd>
+					{#if traseu.ignorate.length > 0}
+						<dt>Coduri trecute cu vederea</dt>
+						<dd class="mono faint" title="Coduri ale controlerului, nu ale standardului. Nu se interpretează, dar nici nu opresc citirea.">
+							{traseu.ignorate.join(' ')}
+						</dd>
+					{/if}
+				{/if}
 				<dt>Amprentă</dt>
 				<dd class="mono faint" title={p.amprenta}>{p.amprenta.slice(0, 16)}…</dd>
 				{#if p.verificat_la}
