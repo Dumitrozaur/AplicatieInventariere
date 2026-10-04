@@ -1215,9 +1215,18 @@ poate schimba să golească selecția.
 ---
 ---
 
-# Versiunea 1.2.0 — planul
+# Versiunea 1.3.0 — planul (scris ca 1.2.0, amânat)
 
 *Scris pe 4 octombrie 2026, după șase săptămâni de folosire reală a lui 1.1.0.*
+
+> **Amânat în aceeași zi.** Planul de mai jos rămâne valabil cuvânt cu cuvânt, dar
+> a fost depășit de o cerință mai apăsătoare: catalogul programelor verificate de
+> CNC, care devine 1.2.0 (vezi secțiunea următoare). Măsurătorile din capitolul ăsta
+> rămân însă de referință, iar **F1 — alerta de stoc utilizabil** se mută în
+> catalog, la faza P3, unde devine mai folositoare: acolo poate spune nu doar „n-ai
+> coleți", ci „nu poți rula programul ăsta".
+>
+> Bugul 003 nu ține de niciunul din cele două planuri și se repară independent.
 
 ## Ce au arătat măsurătorile
 
@@ -1476,3 +1485,239 @@ F1 și F2 merg împreună într-o singură sesiune. Restul, câte una.
 | Installer complet în română | cosmetic |
 | Captură de ecran în README | cosmetic |
 | Versiunea de telefon | 2.0.0, după ce stă calculatorul-gazdă |
+
+
+---
+---
+
+# Versiunea 1.2.0 — catalogul programelor verificate
+
+*Scris pe 4 octombrie 2026, după măsurarea celor 859 de fișiere de pe disc.*
+
+## Problema, în cuvintele tale
+
+> „Să contorizez programele verificate și care au undă verde să fie puse pe CNC,
+> deoarece fiind multe programe este greu să le caut și să le găsesc în multitudinea
+> de foldere și proiecte. Doar programele și proiectele ce au fost deja verificate și
+> corectate, deci practic cele care sunt final."
+
+## Ce s-a măsurat
+
+**859 de fișiere G-code, 362 MB, 122 de foldere.** După amprentă SHA-256, doar **734
+sunt distincte** — 125 sunt copii identice bit cu bit.
+
+Marcajele de stare sunt deja acolo, dar scrise de mână, în două limbi și inconsecvent:
+
+| În numele fișierului | | În calea folderului | |
+|---|---|---|---|
+| `GATA` | 104 | `reciclat` | 179 |
+| `TEST` | 80 | `final` | 78 |
+| `V2` | 47 | `Coduri Bune` | 66 |
+| `FINAL` | 33 | `test` | 65 |
+| `V3` | 28 | `BACKUP` | 48 |
+| `BUN` | 21 | `vechi` | 18 |
+
+Cel mai limpede argument pentru funcția asta e un singur drum de folder, real:
+
+    D:\Munca\Lucru\PRODUCTIE\gauriCordar\testFinal\masinucid\maOmorrr\
+        moarteFinala\thistime\finalTEst\cordarFinalV2\cordarFinalV3
+
+Unsprezece niveluri, în care numele încearcă să țină minte ce e bun. Iar folderul
+`Coduri Bune` arată că soluția a fost deja încercată manual, cu 66 de fișiere în el.
+
+**Dar numărul care contează cel mai mult nu e pe disc, e de la tine: din cele 734 de
+programe distincte, cel mult 20 sunt concrete și bune.**
+
+Asta schimbă totul. Catalogul nu e o problemă de volum, e o problemă de triere:
+2,7% din ce ai pe disc merită undă verde.
+
+## Ce poate citi aplicația fără să scrii nimic
+
+Fișierele sunt post-procesate din Fusion și declară scula în antet:
+
+    (c1pe2GATA)
+    (T1 D=2.8 CR=0.75 - ZMIN=-21.5 - bullnose end mill)
+
+**754 din 859 (88%) au antetul ăsta citibil.** Din el ies: numele programului,
+numărul sculei, diametrul, raza la colț, adâncimea maximă și felul sculei.
+
+**Descoperirea care dă forma modelului de date: toate cele 754 folosesc exact o
+singură sculă.** Un program = o sculă = o operație. O piesă cere deci o *succesiune*
+de programe — exact ce se vede în `Coduri Bune\1PE2calus\`, unde stau împreună
+`c1pe2GATA.cnc` și `i1pe2GATA.cnc`.
+
+Mai mult, se pot calcula din cod: întinderea pe X și Y (deci dimensiunea
+semifabricatului), adâncimea cea mai mare, turația, numele operațiilor.
+
+**Două dialecte, deci două mașini.** Fișierele `.cnc` încep cu `G990 M48 G96 G805`,
+cele `.nc` cu `(POST V1.4)` și `G21`. Numerotarea sculelor diferă: `T1` la unele,
+`T19` la altele. Mașina se poate deduce din dialect.
+
+**53 din cele 150 de fișiere `.tap` nu sunt text**, ci octeți binari. Ori sunt alt
+format, ori s-au corupt. Se păstrează, dar fără citire automată — iar aplicația spune
+limpede că n-a putut citi, în loc să tacă.
+
+**Programele cer scule care nu sunt în inventar.** Codul vrea bullnose de 2,8, 2, 4
+și 14 mm; inventarul are doar `Bullnose D10` și `Bullnose D12`. Frezele de 0,9 mm sunt
+trecute ca „Flat", deși codul le declară „bullnose". Deci potrivirea automată **va**
+greși, și de aceea nu se face automat: se *propune*, o confirmi o dată, iar aplicația
+o ține minte pentru totdeauna.
+
+## Deciziile luate
+
+| Întrebare | Decizie | Consecința |
+|---|---|---|
+| Copie sau cale? | **Copie în magazia aplicației** | Codul verificat rămâne înghețat. Repostezi din Fusion peste original → unda verde rămâne pe ce ai verificat, iar aplicația te anunță că sursa s-a schimbat. La 20 de programe × ~150 KB sunt vreo 3 MB, deci arhiva de siguranță crește de la 4,4 la vreo 7,5 MB. Neglijabil. |
+| Cum intră în catalog? | **Import pe folder** | Citește recursiv, arată un tabel, bifezi. |
+| Ce e un proiect? | **Piesa produsă** | Se leagă de tabelul `parts`, și prin el de producție și de scule. |
+
+### O abatere de la preselecție, și de ce
+
+Aleseseși „import pe folder, **cu preselecție**" — să bifeze singur ce pare final.
+Nu fac asta, și vreau să știi motivul.
+
+Euristicile evidente (`Coduri Bune` plus `GATA` în nume) ar bifa în jur de **150 de
+fișiere**. Tu spui că bune sunt cel mult **20**. Adică preselecția ar greși de șapte
+ori mai des decât ar nimeri, iar un tabel cu 150 de bife deja puse te împinge să dai
+„Salvează" și să umpli catalogul exact cu gunoiul de care vrei să scapi. Ar lucra
+împotriva scopului.
+
+Ce fac în schimb: aceleași semne devin **filtre și evidențieri**, nu bife.
+„Arată-mi doar din *Coduri Bune*", „doar cele cu GATA în nume", „ascunde
+duplicatele", sortare pe dată sau pe sculă. Te ajută să *găsești* cele 20, dar
+alegerea rămâne a ta, iar catalogul pornește curat.
+
+Dacă după ce-l folosești vrei totuși bifare automată, e o linie de cod.
+
+---
+
+## P1. Importul și catalogul
+
+Prima fază trebuie să fie folositoare singură, de la un cap la altul: dai un folder,
+alegi programele bune, și de atunci le găsești într-o secundă.
+
+**Baza de date, migrarea 004:**
+
+- `programe` — un rând pe program: numele, fișierul din magazie, numele original,
+  calea de unde a venit, amprenta SHA-256, octeții, mașina, dialectul, starea
+  (`ciorna` / `verificat` / `scos`), plus ce s-a citit din antet: numărul sculei,
+  descrierea, diametrul, raza, adâncimea minimă, turația, operațiile
+- `mapare_scule` — semnătura normalizată din G-code („2.8 bullnose end mill") →
+  articol de inventar. Potrivirea învățată o dată.
+- coloana `inlocuieste_id` pe `programe` — când postezi o versiune nouă, ea arată
+  spre cea pe care o înlocuiește. Asta ține lanțul de versiuni fără un tabel separat,
+  și e exact ce încercau să spună `cordarFinalV2` și `V3`.
+
+**Parserul de G-code, în Rust.** Citește antetul și extrage:
+
+- numele programului: primul comentariu pe linie proprie
+- scula: `(T<n> D=<d> [CR=<r>] - [ZMIN=<z>] - <descriere>)`
+- **normalizare** — `D=3.` și `D=3` sunt aceeași sculă; `BALL END MILL` și
+  `ball end mill` la fel. Fără pasul ăsta, cele 48 de semnături distincte măsurate
+  se umflă degeaba.
+- operațiile: comentariile următoare care nu sunt antet de sculă
+- turația: primul `S<număr>`
+- dialectul, din extensie și din primele instrucțiuni
+- **recunoașterea fișierelor binare**: dacă în primul kilooctet apar octeți nuli sau
+  prea mulți caractere netipăribile, fișierul se marchează „necitibil" și se
+  păstrează așa. Mai bine spune decât să ghicească.
+
+**Magazia.** Fișierul se copiază în directorul aplicației, lângă `imagini`, cu numele
+dat de amprentă ca să nu se poată ciocni două programe cu același nume original.
+Calea de proveniență se păstrează, ca să știi de unde a venit și ca să poți verifica
+mai târziu dacă originalul s-a schimbat.
+
+**Ecranul „Programe".** Implicit arată **doar cele verificate**, pentru că asta e
+toată miza. Căutare pe nume, piesă, sculă, mașină. Filtre pe stare.
+
+**Fluxul de import:** alegi folderul → citește recursiv → tabel cu ce a găsit, cu
+filtrele descrise mai sus și duplicatele strânse → bifezi → se copiază, se calculează
+amprentele, se scriu.
+
+**Fișa unui program:** tot ce s-a citit din cod, calea originală, **deschide folderul**
+și **copiază pe stick** — alegi un director și fișierul se duce acolo, cu numele
+original, nu cu cel din magazie.
+
+**Verificare.** Imporți folderul `Coduri Bune`: cele 66 de fișiere apar, 134 din 136
+`.cnc` cu sculă citită. Bifezi 3, se copiază, le găsești după „calus" în mai puțin de
+o secundă. Copiezi unul pe stick și se deschide pe CNC. Un fișier binar `.tap` intră
+fără să rupă importul și scrie „n-am putut citi antetul".
+
+---
+
+## P2. Proiecte
+
+**Proiectul e piesa produsă**, cum ai hotărât. `Căluș Vioară 150` ține programele
+`c150Calus` și `i150Calus`, în ordinea în care se rulează.
+
+- proiectul se leagă de un rând din `parts`
+- **piesa se poate crea din mers**, din formularul proiectului. Altfel ar trebui să
+  treci prin Producție → Administrare înainte, iar frecarea asta ar omorî funcția:
+  tabelul tău `parts` are acum 3 rânduri (gâturi), dar programele vorbesc despre
+  călușe, cordare și velomobil, deci aproape fiecare proiect nou va cere o piesă nouă
+- ordinea programelor în proiect se poate schimba
+- fișa proiectului arată succesiunea, sculele cerute pe parcurs, și are
+  **copiază tot proiectul pe stick**, într-un subdirector numit după proiect
+
+**Verificare.** Faci proiectul „Căluș Vioară 150" dintr-un formular, creezi piesa pe
+loc, tragi două programe în el, le pui în ordine, copiezi tot pe stick și găsești
+acolo un folder cu două fișiere, cu numele lor originale.
+
+---
+
+## P3. Legătura cu inventarul
+
+Aici se închide cercul, și aici intră F1 din planul amânat.
+
+- **maparea învățată**: semnătura „2.8 bullnose end mill" o potrivești o dată cu un
+  articol din inventar, iar de atunci orice program cu aceeași semnătură se leagă
+  singur. Aplicația propune după diametru și fel, dar nu decide — pentru că s-a
+  măsurat deja că inventarul numește „Flat" o freză pe care codul o declară „bullnose".
+- **articolul care lipsește**: dacă nicio potrivire nu există, programul spune
+  limpede „scula asta nu e în inventar", cu un buton care o adaugă
+- **alerta de stoc utilizabil** (F1 din 1.3.0): numără bucățile `nou` + `în uz` și
+  compară cu pragul tipului. Nu cere migrare — coloana `min_qty` există și e
+  nefolosită la articolele individuale.
+- **„poți rula?"**: fișa proiectului spune dacă ai sculele necesare, în stare bună.
+  Nu „n-ai coleți", ci **„nu poți rula Căluș 1pe2: n-ai nicio freză bullnose 2,8
+  utilizabilă"**. Asta e diferența dintre o alertă pe care o închizi și una pe care o
+  rezolvi.
+
+**Verificare.** Pui pragul 2 la un tip de sculă și marchezi bucățile ca uzate până
+sub prag; fișa proiectului care cere scula aceea se face roșie și spune care program
+e blocat.
+
+---
+
+## P4. Îngrijirea catalogului
+
+- **amprenta sursei**: un buton care recitește fișierul de la calea originală și
+  spune dacă s-a schimbat de când l-ai verificat. Ăsta e motivul pentru care copiem
+  în loc să arătăm spre fișier.
+- **înlocuirea unui program verificat**: imporți versiunea nouă, ea arată spre cea
+  veche prin `inlocuieste_id`, iar cea veche trece în `scos`. Istoria rămâne, dar
+  lista implicită arată numai ce e în vigoare.
+- **programele în arhiva de siguranță**: la 3 MB intră firesc. Arhiva crește de la
+  4,4 la vreo 7,5 MB, iar rotația de 14 zile rămâne cum e.
+
+---
+
+## Ordinea
+
+1. **P1** — importul și catalogul. Folositoare singură: de aici încolo găsești ce cauți.
+2. **P2** — proiectele pe piesă.
+3. **P3** — legătura cu inventarul și „poți rula?".
+4. **P4** — îngrijirea.
+
+Bugul 003 nu ține de niciuna și se repară independent, cât mai repede.
+
+## Ce nu intră
+
+| Lucru | Motiv |
+|---|---|
+| Bifare automată la import | preselecția ar nimeri 20 din 150; vezi explicația de mai sus |
+| Citirea fișierelor binare `.tap` | 53 de fișiere; nu știm încă ce format sunt |
+| Estimarea timpului de rulare | se poate calcula din cod, dar e aproximativ și nu l-ai cerut |
+| Editarea G-code-ului în aplicație | un catalog nu e un editor; corectura se face în CAM |
+| Trimiterea directă la CNC | mașinile iau de pe stick; nu umblăm la ele |
+| Restul planului 1.3.0 | rămâne scris, după catalog |
