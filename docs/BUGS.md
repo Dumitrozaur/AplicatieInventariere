@@ -10,6 +10,7 @@ dacă bug-ul e rezolvat sau se dovedește că nu era un bug. Așa se poate spune
 |---|---|---|---|---|
 | [001](#001--cannot-start-a-transaction-within-a-transaction) | `cannot start a transaction within a transaction` la adăugarea de bucăți | **REZOLVAT** | 15.08.2026, v1.0.0 | v1.0.1 |
 | [002](#002--motorul-de-alerte-rămâne-mult-în-urmă-după-ce-calculatorul-doarme) | Motorul de alerte rămâne mult în urmă după ce calculatorul doarme | **REZOLVAT** | 20.08.2026, v1.0.1 | v1.1.0 |
+| [003](#003--aplicația-se-oprește-brusc-cannot-move-state-from-destroyed) | Aplicația se oprește brusc: `cannot move state from Destroyed` | **DESCHIS** | 04.10.2026, v1.1.0 | — |
 
 ---
 
@@ -223,3 +224,82 @@ sens să aștepți un sfert de oră ca aplicația să afle ce ai făcut sub ochi
 
 Repornirea aplicației din bara de sistem repornește și motorul. Butonul
 **Verifică acum** din ecranul Alerte forțează o rulare imediată.
+
+---
+
+## 003 · Aplicația se oprește brusc: `cannot move state from Destroyed`
+
+**Stare:** DESCHIS
+**Găsit:** 4 octombrie 2026, în jurnal, versiunea 1.1.0 (întâmplat pe 10 și 14 septembrie)
+**Unde:** bucla de evenimente a sistemului de ferestre (`tao`), declanșată probabil de
+felul în care închidem fereastra (`src-tauri/src/lib.rs`)
+**Severitate:** mare — procesul moare, deci alertele tac până la repornire
+
+### Ce se vede
+
+Nimic, în momentul respectiv. Aplicația dispare din tray fără mesaj. S-a descoperit
+abia la citirea jurnalului, pentru care mulțumim cârligului de panică adăugat în 1.1.0.
+
+### Dovada din jurnal
+
+    2026-09-10 02:30:20  [PANICA]  panicked at tao-0.35.3 .../event_loop/runner.rs:371:25:
+    cannot move state from Destroyed
+    2026-09-10 02:34:18  [aplicatie]  pornita, versiunea 1.1.0
+    2026-09-10 02:34:27  [alerte]  ciclul 1 incheiat; urmatorul la 02:49
+
+    2026-09-14 15:22:55  [PANICA]  panicked at tao-0.35.3 .../event_loop/runner.rs:371:25:
+    cannot move state from Destroyed
+    2026-09-14 15:24:23  [aplicatie]  pornita, versiunea 1.1.0
+    2026-09-14 15:24:32  [alerte]  ciclul 1 incheiat; urmatorul la 15:39
+
+Că procesul a murit de tot, și nu doar un fir de execuție, se vede din **contorul de
+cicluri care repornește de la 1**. Buclele de fundal numără de la pornirea aplicației;
+dacă ar fi supraviețuit, ciclul ar fi continuat de la 174, respectiv 55.
+
+### Măsurători
+
+| | |
+|---|---|
+| Apariții în 45 de zile de folosire | **2** |
+| Timp pierdut până la repornire | 3 min 58 s, respectiv 1 min 28 s |
+| Ciclul atins înainte de prima cădere | 173 |
+| Ciclul atins înainte de a doua | 54 |
+| A doua cădere, față de promptul de la 15:00 | **22 de minute după** |
+| Ambele, față de o trezire din somn | sub 30 de minute |
+
+### Ipoteza
+
+Tocmai tiparul care ține memoria la 30 MB: la închiderea ferestrei o **distrugem**
+în loc să o ascundem, iar apoi împiedicăm aplicația să iasă, ca să rămână în tray.
+Rezultatul e o buclă de evenimente fără nicio fereastră. Când îi mai ajunge un
+eveniment — din tray, de la o notificare, de la trezirea din somn sau de la o
+schimbare de ecran — `tao` încearcă o tranziție de stare pornind din `Destroyed`,
+ceea ce codul lui tratează ca pe o situație imposibilă.
+
+Momentele susțin ipoteza: a doua cădere vine la 22 de minute după ce s-a afișat
+notificarea de la ora 15:00, iar ambele cad la mai puțin de o jumătate de oră după
+o trezire din somn.
+
+### Ce nu știm încă
+
+Dacă un eveniment anume o declanșează sau e o cursa între distrugerea ferestrei
+și bucla de evenimente. Două apariții în 45 de zile înseamnă că nu se poate
+reproduce la cerere, deci nu se poate confirma reparația printr-un test.
+
+### Plan de atac
+
+1. versiunile de `tauri` și `tao`, și dacă una mai nouă rezolvă exact acest mesaj
+2. încercare de reproducere, cu fereastra distrusă: eveniment din tray, clic pe
+   notificare, suspendare și trezire, deconectare de monitor
+3. reparație, în ordinea preferinței:
+   1. urcat `tauri` și `tao`
+   2. împiedicarea ieșirii devine selectivă — ținem minte dacă noi am distrus
+      fereastra intenționat, în loc să blocăm orice cerere de ieșire
+   3. o fereastră ascunsă ținută în viață, ca bucla să nu ajungă niciodată în
+      `Destroyed`; doar dacă măsurăm costul în memorie, fiindcă 30 MB era toată miza
+
+### De reținut
+
+Bugul ăsta ar fi rămas invizibil fără jurnalul pe disc. A fost adăugat ca unealtă
+de diagnostic pentru bugul 002 și a prins altceva, la șase săptămâni distanță. Merită
+amintit când pare că instrumentarea nu-și merită efortul.

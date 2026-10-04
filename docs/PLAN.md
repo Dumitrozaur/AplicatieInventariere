@@ -1210,3 +1210,269 @@ aceea înregistrările făcute înainte de 1.1.0 se văd în continuare corect.
 **Ce a rămas neverificat prin cod:** o piesă fără rețetă păstrează sculele alese la
 rândul precedent, ca înainte. Într-o serie e util; dacă se dovedește derutant, se
 poate schimba să golească selecția.
+
+
+---
+---
+
+# Versiunea 1.2.0 — planul
+
+*Scris pe 4 octombrie 2026, după șase săptămâni de folosire reală a lui 1.1.0.*
+
+## Ce au arătat măsurătorile
+
+Planul ăsta nu vine din idei, ci din baza de date de pe calculatorul din atelier,
+din jurnalul aplicației și din cele 14 arhive de siguranță.
+
+**Inventarul a prins viață.** 36 tipuri active, 591 bucăți, 29 cu poză (76%).
+Portsculele sunt fotografiate integral — 15 din 15. Tot ce s-a introdus a fost în
+august; de atunci aplicația e consultată, nu completată.
+
+**Motorul e sănătos.** 159 de reluări după somnul calculatorului, una după 23 de
+ore, și de fiecare dată a revenit singur. Reparația bugului 002 se confirmă în
+folosire reală, nu doar în teste.
+
+**Contorul de uzură n-a pornit niciodată.** Durata de viață e definită la 18 din 18
+tipuri de sculă, limita la 411 din 417 bucăți — pregătirea e completă. Dar
+`usage_log` are zero rânduri, deci nicio bucată n-are contor diferit de zero, deci
+regula de uzură n-a avut ce să evalueze în șase săptămâni.
+
+**Uzura se întâmplă totuși, și se vede în stări.** 28 de bucăți sunt marcate
+„uzat", de mână. Iar ele nu sunt freze, cum presupuneam — sunt **coleți**:
+
+| Tip | noi | în uz | uzate | din |
+|---|---|---|---|---|
+| ER20 8-7mm | 9 | 1 | 7 | 17 |
+| ER20 6-5mm | 13 | 4 | 5 | 22 |
+| ER20 4-3mm | 12 | 0 | 4 | 16 |
+| FlatAsc 6Dx70L | 6 | 0 | 4 | 10 |
+| FlatASCL 4Dx50L | 7 | 0 | 3 | 10 |
+| **ER20 3-2mm** | **0** | **0** | **1** | **1** |
+
+Coleții stau în „Portscule și coleți", categorie cu `meter_kind` nedefinit. Regula
+de uzură cere contor mai mare sau egal cu limita, deci pentru coleți **nu poate**
+să se declanșeze, oricât s-ar uza. Nu e o setare greșită, e o lipsă de structură.
+
+Rezultatul concret: **nu mai există niciun colet ER20 3-2mm funcțional, iar
+aplicația n-a spus nimic.**
+
+**Aplicația a murit de două ori.** Vezi bugul 003 din `docs/BUGS.md`.
+
+**Restul, pe scurt:**
+
+| Măsurătoare | Ce înseamnă |
+|---|---|
+| Producție: 4 înregistrări, ultima 25 august, 19 prompturi ignorate | modulul e în pauză |
+| `part_tools` = 0 | rețetele livrate în august n-au fost folosite |
+| `autostart` = 0 | motorul rulează doar cât e aplicația deschisă |
+| 3 alerte critice, 2 nevăzute din 2 septembrie | oboseală de alerte |
+| Locație: 0 din 591 bucăți | al doilea măsurat identic |
+| 20 tipuri cu link în „Observații", media 544 caractere | același link AliExpress la 4 tipuri de colet |
+| Liste de până la 88 de bucăți, un meniu derulant pe rând | marcarea ca „uzat" costă prea mult |
+
+Ultimele două se leagă între ele și de restul: dacă marcarea unei bucăți ca uzată e
+obositoare, n-o faci, și atunci nici alerta care se bazează pe starea bucăților nu
+are de unde să pornească.
+
+## Deciziile luate înainte de a scrie planul
+
+| Întrebare | Decizie |
+|---|---|
+| Modulul de producție | **În pauză.** Rămâne cum e: nu-l dezvoltăm, nu-l ascundem. |
+| Pragul alertei de stoc | **Pe tip, pus de mână**, cu o valoare implicită ca să nu completezi 36 de câmpuri. |
+| Contorul de piese prelucrate | **Rămâne, dar nu-l mai dezvoltăm.** Ne bazăm pe stări. |
+
+Numerotare: funcții noi, deci **1.2.0**. Versiunea de telefon rămâne 2.0.0.
+
+---
+
+## F1. Alertă de stoc utilizabil
+
+**Problema.** Aplicația știe că 7 din 17 coleți ER20 8-7mm sunt uzați. Nu face
+nimic cu informația asta. Regula de stoc existentă se uită doar la categoriile
+`bulk`, unde cantitatea e un număr întreținut de mișcările de stoc.
+
+**Ideea.** Pentru articolele urmărite pe bucăți, „stocul" nu e un număr pe care îl
+scrii — e **câte bucăți bune ai**, adică cele cu starea `nou` sau `în uz`. Asta se
+poate număra, și se schimbă singură de fiecare dată când marchezi ceva ca uzat.
+
+**Ce nu cere.** Nicio migrare. Coloana `min_qty` există deja pe `item_types` și e
+nefolosită la articolele individuale — îi dăm al doilea sens: *minimul de bucăți
+utilizabile*. Iar felul alertei rămâne `stoc`, cel care există deja, pentru că un
+tip e sau `bulk`, sau individual, deci nu se pot ciocni pe același `source_id`.
+Închiderea automată a alertei când stocul revine merge deja, prin
+`rezolva_disparutele`.
+
+**Regula nouă în motor** numără bucățile cu starea `nou` sau `in_uz` pentru fiecare
+tip urmărit individual și o compară cu pragul tipului, iar unde pragul lipsește
+folosește valoarea implicită din setări.
+
+Gravitatea: **critic** la zero bucăți bune, **avertisment** mai sus de zero.
+
+**Pragul implicit propus: 0** — adică „te anunț când nu mai ai niciuna".
+
+Motivul e măsurat: există mai multe tipuri de colet cu o singură bucată (ER20 1mm,
+2-1mm, 5-4mm, 7-6mm, 9-8mm). Un prag implicit de 2 ar țipa imediat la toate,
+degeaba. Cu 0, singura alertă care apare acum e ER20 3-2mm — exact problema reală,
+zero zgomot. Pragurile mai mari se pun unde chiar contează: la frezele de 0,9 mm,
+unde sunt 88 de bucăți și vrei să știi din vreme.
+
+**În interfață:**
+
+- câmpul de prag apare și la articolele individuale, nu doar la consumabile,
+  formulat ca „Prag minim de bucăți utilizabile"
+- fișa articolului arată „utilizabile: 9 din 17" lângă prag
+- pragul implicit e o setare, ca să poată fi ridicat global dacă 0 se dovedește
+  prea târziu
+
+**Verificare.** Pui pragul 10 la ER20 8-7mm, care are exact 10 utilizabile → alertă
+în cel mult un ciclu. Marchezi una ca nouă → alerta se închide singură. ER20 3-2mm
+dă alertă critică fără să-i pui nimic.
+
+---
+
+## F2. Marcare în grup și liste care se pot citi
+
+**Problema.** Fișa unei freze de 0,9 mm are 88 de rânduri, fiecare cu propriul
+meniu derulant. Ca să marchezi cinci bucăți ca uzate faci cinci drumuri prin listă.
+F1 depinde de marcarea asta, deci dacă rămâne costisitoare, F1 rămâne teoretic.
+
+**Ce facem:**
+
+- lista se grupează pe stări, cu numărul pe fiecare grup: „Noi (55)", „În uz (4)",
+  „Uzate (0)". Grupurile pline se pot strânge.
+- bifă pe fiecare rând, plus „selectează tot grupul"
+- o bară de acțiune: *5 bucăți selectate → schimbă starea în [uzat]*
+
+**Atenție tehnică.** Schimbarea în grup se face cu o singură instrucțiune de
+actualizare pe mai multe id-uri, împărțită în tranșe ca la `addUnits` — SQLite are
+o limită de parametri pe instrucțiune, iar 88 de bucăți trec ușor de ea dacă lista
+crește.
+
+**Verificare.** Selectezi 7 bucăți din 88 și le treci în „uzat" dintr-o mișcare;
+contoarele din capul grupurilor se schimbă odată; alerta din F1 se reevaluează
+imediat, nu la următorul ciclu.
+
+---
+
+## F3. Bugul 003 — panica din `tao`
+
+**Dovada.** Două opriri în șase săptămâni, ambele fatale:
+
+    2026-09-10 02:30:20  [PANICA]  cannot move state from Destroyed  (tao runner.rs:371)
+    2026-09-14 15:22:55  [PANICA]  cannot move state from Destroyed
+
+Că procesul a murit se vede din contorul de cicluri, care repornește de la 1, și
+din repornirea de la 02:34:18, respectiv 15:24:23. A doua a venit 22 de minute după
+promptul de la 15:00.
+
+**Ipoteza.** Chiar tiparul care ne dă memoria mică: distrugem fereastra la
+închidere și împiedicăm ieșirea aplicației. Când un eveniment ajunge la bucla de
+evenimente *după* ce ultima fereastră a dispărut, `tao` încearcă o tranziție din
+starea `Destroyed` și se oprește brusc.
+
+**Nu dau un remediu neverificat.** Ordinea investigației:
+
+1. versiunile de `tauri` și `tao`, și dacă una mai nouă rezolvă exact mesajul ăsta
+2. încercare de reproducere: fereastra distrusă, apoi eveniment din tray, clic pe
+   notificare, trezire din somn, schimbare de ecran
+3. variante de reparație, în ordinea preferinței:
+   1. urcat `tauri` și `tao`
+   2. ieșirea împiedicată selectiv — ținem minte dacă noi am distrus fereastra
+      intenționat, în loc să blocăm orice cerere de ieșire
+   3. o fereastră ascunsă păstrată în viață, ca bucla să nu ajungă în starea
+      `Destroyed` — doar dacă măsurăm cât costă în memorie, fiindcă asta era toată
+      miza
+
+**Verificare, cinstit.** O panică apărută de două ori în șase săptămâni nu se
+confirmă reparată printr-un test. Rămâne instrumentarea din jurnal și urmărirea pe
+săptămâni. Spun clar ce am reparat și ce doar presupun.
+
+---
+
+## F4. Autostart și avertismentul care lipsește
+
+**Dovada.** `autostart` = 0. Aplicația nu pornește cu Windows, deci motorul rulează
+doar cât ții fereastra sau tray-ul deschise. Peste asta se adaugă cele 159 de
+perioade de somn. Două alerte critice au statutul `noua` din 2 septembrie — nici
+măcar deschise.
+
+O aplicație care „te caută ea pe tine" nu poate funcționa dacă nu rulează.
+
+**Ce facem:**
+
+- un avertisment vizibil cât timp autostart e oprit, pe panou și în Setări, cu
+  pornire dintr-un singur clic
+- textul spune consecința, nu setarea: *„Alertele nu te vor găsi — aplicația nu
+  pornește odată cu Windows."*
+
+**Verificare.** Repornești calculatorul; aplicația apare în tray; jurnalul arată
+„pornita" fără ca tu să fi deschis nimic.
+
+---
+
+## F5. Câmp de link, cu curățarea parametrilor
+
+**Dovada.** 20 de tipuri au un link înghesuit în „Observații", media 544 de
+caractere, maximul 708. Același link AliExpress apare la cel puțin patru tipuri de
+colet. Din 708 de caractere, în jur de 87% sunt parametri de urmărire.
+
+Se leagă direct de F1: când alerta spune că n-au mai rămas coleți, linkul e exact
+ce îți trebuie în clipa aceea.
+
+**Ce facem:**
+
+- coloană nouă `url` pe `item_types`, migrarea 004
+- migrarea mută primul link din „Observații" în câmpul nou și lasă restul textului
+  neatins — nu se pierde nicio notă
+- la mutare se taie parametrii de urmărire (`spm`, `utm_*`, `aff_*`, `algo_*`,
+  `pdp_*` și rudele lor)
+- în fișă apare ca link care se deschide în browserul tău; plugin-ul `opener` e
+  deja în dependențe și în permisiuni
+
+**Verificare.** După migrare, cele 20 de linkuri sunt în câmpul nou, scurtate;
+„Observații" păstrează textul care nu era link; un link lipit cu parametri se
+curăță la salvare.
+
+---
+
+## F6. Locația pe tip, nu pe bucată
+
+**Dovada.** 0 din 591 de bucăți au locație. Măsurat în august, măsurat din nou
+acum: același zero. Nu e lene — e un câmp pus la nivelul greșit. Nimeni nu
+completează 591 de câmpuri; 36 e o treabă de o seară.
+
+**Ce facem:** locație pe `item_types`, în aceeași migrare 004, devenită locul
+principal — „unde stă genul ăsta de sculă". Câmpul de pe bucată rămâne, dar ca
+excepție, vizibil în editorul bucății pentru cazul în care o anumită bucată stă
+altundeva.
+
+**Verificare.** Completezi locația la 5 tipuri; apare în listă și în fișă; cele 591
+de câmpuri de pe bucăți rămân goale și nu deranjează pe nimeni.
+
+---
+
+## Ordinea și de ce
+
+1. **F1** — problema reală, măsurată, și nu cere migrare
+2. **F2** — fără ea, F1 rămâne pe hârtie
+3. **F3** — singura cădere a aplicației; investigație, nu promisiune
+4. **F4** — ieftină, și fără ea alertele ajung târziu sau niciodată
+5. **F5** — cel mai vechi element din listă, legat de F1
+6. **F6** — mic, dar al doilea zero măsurat identic
+
+F1 și F2 merg împreună într-o singură sesiune. Restul, câte una.
+
+## Ce lăsăm deoparte, și de ce
+
+| Lucru | Motiv |
+|---|---|
+| Regândirea producției | hotărât: în pauză, lăsat cum e |
+| Dezvoltarea contorului de piese | hotărât: rămâne, nu-l mai dezvoltăm |
+| Rețetele de scule (`part_tools`) | nefolosite doar pentru că producția e în pauză; codul rămâne gata |
+| Ecran pentru planuri de mentenanță | `maintenance_plans` are 0 rânduri și n-are interfață, deci regula calendaristică din motor nu se poate declanșa. Deocamdată e folosit un task („MENTENANȚĂ TOTALĂ", scadent 1 februarie 2027) pe post de plan. Merită discutat separat. |
+| Instrumente de măsură | categoria există, 0 tipuri |
+| Poze la piesele produse | are sens după ce producția repornește |
+| Installer complet în română | cosmetic |
+| Captură de ecran în README | cosmetic |
+| Versiunea de telefon | 2.0.0, după ce stă calculatorul-gazdă |
