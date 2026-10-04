@@ -15,17 +15,19 @@
 		sculaText,
 		setStareProgram,
 		STARE_LABEL,
+		atribuiePiesa,
 		updateProgram,
 		type ProgramRow,
 		type StareProgram
 	} from '$lib/programe';
-	import { listUnitOptiuni, type UnitOptiune } from '$lib/productie';
+	import { listParts, listUnitOptiuni, type PartRow, type UnitOptiune } from '$lib/productie';
 
 	const id = Number($page.params.id);
 
 	let p = $state<ProgramRow | null>(null);
 	let cod = $state('');
 	let masini = $state<UnitOptiune[]>([]);
+	let piese = $state<PartRow[]>([]);
 	let incarc = $state(true);
 	let eroare = $state('');
 	let mesaj = $state('');
@@ -36,13 +38,19 @@
 	let editez = $state(false);
 	let eNume = $state('');
 	let eMasina = $state<number | null>(null);
+	let ePiesa = $state<number | null>(null);
 	let eNote = $state('');
 
 	async function incarca() {
 		try {
-			const [prog, m] = await Promise.all([getProgram(id), listUnitOptiuni('hours')]);
+			const [prog, m, pz] = await Promise.all([
+				getProgram(id),
+				listUnitOptiuni('hours'),
+				listParts()
+			]);
 			p = prog;
 			masini = m;
+			piese = pz;
 			if (prog) {
 				// Codul se citeste din MAGAZIE, nu de la calea originala: fisa trebuie
 				// sa arate programul verificat, nu ce s-a intamplat sa fie pe disc azi.
@@ -67,6 +75,7 @@
 		if (!p) return;
 		eNume = p.name;
 		eMasina = p.masina_unit_id;
+		ePiesa = p.part_id;
 		eNote = p.note ?? '';
 		editez = true;
 	}
@@ -81,6 +90,9 @@
 				masina_unit_id: eMasina,
 				note: eNote || null
 			});
+			// Piesa se scrie separat, prin aceeasi functie folosita la sortarea in
+			// grup: un singur loc care decide ce inseamna „atribuit la o piesa".
+			if (ePiesa !== p.part_id) await atribuiePiesa([p.id], ePiesa);
 			editez = false;
 			await incarca();
 			anunta('Salvat.');
@@ -189,6 +201,15 @@
 			<div class="grila">
 				<Field label="Nume" bind:value={eNume} required disabled={lucrez} />
 				<div class="camp">
+					<label for="piesa">Piesă</label>
+					<select id="piesa" bind:value={ePiesa} disabled={lucrez}>
+						<option value={null}>— fără piesă —</option>
+						{#each piese as pz (pz.id)}
+							<option value={pz.id}>{pz.category_name} · {pz.name}</option>
+						{/each}
+					</select>
+				</div>
+				<div class="camp">
 					<label for="masina">Mașină</label>
 					<select id="masina" bind:value={eMasina} disabled={lucrez}>
 						<option value={null}>—</option>
@@ -248,6 +269,15 @@
 		<section class="panou">
 			<h2>Fișierul</h2>
 			<dl>
+				<dt>Piesă</dt>
+				<dd>
+					{#if p.part_name}
+						{#if p.category_name}<span class="moale">{p.category_name} ·</span> {/if}{p.part_name}
+						<span class="faint">pasul {p.ordine + 1}</span>
+					{:else}
+						<span class="atentie">fără piesă</span>
+					{/if}
+				</dd>
 				<dt>Mașină</dt>
 				<dd>{p.masina_label ?? '—'}</dd>
 				<dt>Dialect</dt>
@@ -382,6 +412,14 @@
 
 	.rupe {
 		overflow-wrap: anywhere;
+	}
+
+	.moale {
+		color: var(--c-text-muted);
+	}
+
+	.atentie {
+		color: var(--c-warn);
 	}
 
 	.faint {

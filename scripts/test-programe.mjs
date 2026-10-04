@@ -6,11 +6,18 @@
 // din baza e singura cale spre el.
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
+import { ordineDinNume } from '../src/lib/sortare.ts';
 
 const baza = 'd:/AplicatieInventariere/src-tauri/migrations/';
 const db = new DatabaseSync(':memory:');
 db.exec('PRAGMA foreign_keys = ON');
-for (const m of ['001_init.sql', '002_imagini.sql', '003_scule_piesa.sql', '004_programe.sql']) {
+for (const m of [
+	'001_init.sql',
+	'002_imagini.sql',
+	'003_scule_piesa.sql',
+	'004_programe.sql',
+	'005_programe_piesa.sql'
+]) {
 	db.exec(readFileSync(baza + m, 'utf8'));
 }
 
@@ -47,15 +54,16 @@ run(`INSERT INTO item_types (id,category_id,code,name) VALUES (2,2,'CNC-1','AMAN
 run(`INSERT INTO item_units (id,item_type_id,label) VALUES (1,2,'AMAN #1')`);
 run(`INSERT INTO part_categories (id,name) VALUES (1,'Caluse')`);
 run(`INSERT INTO parts (id,category_id,code,name) VALUES (1,1,'CAL-150','Calus Vioara 150')`);
-run(`INSERT INTO proiecte (id,part_id,name,created_at) VALUES (1,1,'Calus Vioara 150','2026-10-04 20:00:00')`);
+
 
 function adauga(id, nume, fisier, extra = {}) {
 	run(
-		`INSERT INTO programe (id,proiect_id,name,stare,fisier,nume_original,cale_sursa,amprenta,octeti,
+		`INSERT INTO programe (id,part_id,ordine,name,stare,fisier,nume_original,cale_sursa,amprenta,octeti,
 		   masina_unit_id,dialect,citit,scula_diam,scula_desc,item_type_id,created_at)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		id,
-		extra.proiect_id ?? 1,
+		extra.part_id ?? 1,
+		extra.ordine ?? 0,
 		nume,
 		extra.stare ?? 'verificat',
 		fisier,
@@ -82,10 +90,6 @@ const prog = (id) => one('SELECT * FROM programe WHERE id=?', id);
 console.log('\n=== CE SUPRAVIETUIESTE STERGERILOR ===');
 // ---------------------------------------------------------------------------
 
-run('DELETE FROM proiecte WHERE id=1');
-verifica('programul supravietuieste stergerii proiectului', prog(1) !== undefined, true);
-verifica('dar isi pierde legatura cu el', prog(1).proiect_id, null);
-
 run('DELETE FROM item_types WHERE id=1');
 verifica('programul supravietuieste stergerii sculei din inventar', prog(1) !== undefined, true);
 verifica('legatura cu scula se goleste', prog(1).item_type_id, null);
@@ -95,12 +99,12 @@ run('DELETE FROM item_units WHERE id=1');
 verifica('programul supravietuieste stergerii masinii', prog(1) !== undefined, true);
 verifica('legatura cu masina se goleste', prog(1).masina_unit_id, null);
 
-// Piesa, in schimb, nu e stearsa niciodata de aplicatie cand are istoric — dar
-// chiar daca ar fi, proiectul nu trebuie sa dispara cu ea.
-run(`INSERT INTO proiecte (id,part_id,name,created_at) VALUES (2,1,'Alt proiect','2026-10-04 20:00:00')`);
+// Piesa nu e stearsa de aplicatie cand are istoric, dar chiar daca ar fi, un
+// program verificat n-are voie sa plece cu ea: fisierul lui e in magazie, iar
+// randul din baza e singura cale spre el.
 run('DELETE FROM parts WHERE id=1');
-verifica('proiectul supravietuieste stergerii piesei', one('SELECT COUNT(*) n FROM proiecte WHERE id=2').n, 1);
-verifica('legatura cu piesa se goleste', one('SELECT part_id FROM proiecte WHERE id=2').part_id, null);
+verifica('programul supravietuieste stergerii piesei', prog(1) !== undefined, true);
+verifica('legatura cu piesa se goleste', prog(1).part_id, null);
 
 // ---------------------------------------------------------------------------
 console.log('\n=== PROTECTII ===');
@@ -108,7 +112,13 @@ console.log('\n=== PROTECTII ===');
 
 verifica(
 	'acelasi fisier din magazie nu poate fi inregistrat de doua ori',
-	respinsa(() => adauga(9, 'copie', 'aaaa111122223333.cnc', { proiect_id: null, item_type_id: null, masina_unit_id: null })),
+	respinsa(() =>
+		adauga(9, 'copie', 'aaaa111122223333.cnc', {
+			part_id: null,
+			item_type_id: null,
+			masina_unit_id: null
+		})
+	),
 	'respinsa'
 );
 
@@ -173,6 +183,61 @@ verifica('programul nou arata spre cel pe care il inlocuieste', prog(2).inlocuie
 run('DELETE FROM programe WHERE id=1');
 verifica('stergerea celui vechi nu duce si pe cel nou', prog(2) !== undefined, true);
 verifica('doar veriga se rupe', prog(2).inlocuieste_id, null);
+
+// ---------------------------------------------------------------------------
+// Ordinea citita din nume
+//
+// Numele reale din atelier incep cu cifra pasului, deci ordinea corecta e deja
+// scrisa acolo si atribuirea o poate ghici fara sa aranjezi nimic de mana.
+// Greseala nu se vede pe ecran, se vede in piesa stricata: la gatul de vioara
+// se degroseaza cu freza de 22 si abia la final se decupeaza.
+// ---------------------------------------------------------------------------
+console.log('');
+console.log('=== ORDINEA CITITA DIN NUME ===');
+
+verifica(
+	'cele cinci programe reale se aseaza 1..5',
+	ordineDinNume([
+		{ id: 50, name: '5diDecupajNEW' },
+		{ id: 10, name: '1diModelareNEW' },
+		{ id: 40, name: '4diFuriNEW' },
+		{ id: 20, name: '2diZgusaturaNEW' },
+		{ id: 30, name: '3diFileuNEW' }
+	]),
+	[10, 20, 30, 40, 50]
+);
+
+verifica(
+	'10 vine dupa 9, nu intre 1 si 2 — se compara ca numar, nu ca text',
+	ordineDinNume([
+		{ id: 1, name: '10final' },
+		{ id: 2, name: '9final' },
+		{ id: 3, name: '2final' }
+	]),
+	[3, 2, 1]
+);
+
+verifica(
+	'ce nu incepe cu cifra se duce la urma, nu la inceput',
+	ordineDinNume([
+		{ id: 1, name: 'conturExterior' },
+		{ id: 2, name: '1degrosare' },
+		{ id: 3, name: '2finisare' }
+	]),
+	[2, 3, 1]
+);
+
+verifica(
+	'fara nicio cifra ramane ordine alfabetica romaneasca',
+	ordineDinNume([
+		{ id: 1, name: 'zgusatura' },
+		{ id: 2, name: 'decupaj' },
+		{ id: 3, name: 'fileu' }
+	]),
+	[2, 3, 1]
+);
+
+verifica('lista goala nu crapa', ordineDinNume([]), []);
 
 console.log(`\n===== ${treceri} trecute, ${caderi} picate =====\n`);
 process.exit(caderi > 0 ? 1 : 0);

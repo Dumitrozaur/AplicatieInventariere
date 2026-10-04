@@ -51,6 +51,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/004_programe.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 5,
+            description: "programele se leaga direct de piesa produsa",
+            sql: include_str!("../migrations/005_programe_piesa.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

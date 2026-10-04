@@ -1,6 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
 import { execute, select, selectOne } from './db';
 import { acum } from './recurenta';
+// Logica de ordonare si grupare sta separat, intr-un modul care nu atinge baza —
+// ca sa poata fi verificata direct din teste. Se re-exporta de aici, ca restul
+// codului sa ia tot ce ii trebuie dintr-un singur loc.
+export { arbore, ordineDinNume, type NodCategorie, type NodPiesa } from './sortare';
 
 /**
  * Catalogul programelor de CNC verificate.
@@ -29,7 +33,7 @@ export const STARE_LABEL: Record<StareProgram, string> = {
 
 export interface Program {
 	id: number;
-	proiect_id: number | null;
+	part_id: number | null;
 	ordine: number;
 	name: string;
 	stare: StareProgram;
@@ -57,20 +61,30 @@ export interface Program {
 
 export interface ProgramRow extends Program {
 	masina_label: string | null;
-	proiect_name: string | null;
+	/** piesa pentru care se ruleaza, si categoria ei — ierarhia de sortare */
+	part_code: string | null;
+	part_name: string | null;
+	category_id: number | null;
+	category_name: string | null;
+	category_color: string | null;
 	/** denumirea articolului de inventar potrivit, cand exista (faza P3) */
 	item_name: string | null;
 }
 
 const PROGRAM_SELECT = `
 	SELECT pr.*,
-	       mu.label AS masina_label,
-	       pj.name   AS proiect_name,
+	       mu.label  AS masina_label,
+	       p.code    AS part_code,
+	       p.name    AS part_name,
+	       pc.id     AS category_id,
+	       pc.name   AS category_name,
+	       pc.color  AS category_color,
 	       it.name   AS item_name
 	FROM programe pr
-	LEFT JOIN item_units mu ON mu.id = pr.masina_unit_id
-	LEFT JOIN proiecte   pj ON pj.id = pr.proiect_id
-	LEFT JOIN item_types it ON it.id = pr.item_type_id
+	LEFT JOIN item_units mu     ON mu.id = pr.masina_unit_id
+	LEFT JOIN parts p           ON p.id  = pr.part_id
+	LEFT JOIN part_categories pc ON pc.id = p.category_id
+	LEFT JOIN item_types it     ON it.id = pr.item_type_id
 `;
 
 /**
@@ -78,10 +92,13 @@ const PROGRAM_SELECT = `
  * functiei: n-ai de cautat printre 880 de fisiere, ci printre cele bune.
  */
 export function listPrograms(stare: StareProgram | 'toate' = 'verificat'): Promise<ProgramRow[]> {
+	// Ordinea: categorie, piesa, apoi ordinea de rulare dinauntrul piesei.
+	// Programele neatribuite ies la final, ca sa se vada ce a mai rămas de sortat.
+	const ordonare = `ORDER BY pr.part_id IS NULL, pc.sort_order, p.code, pr.ordine, pr.name`;
 	if (stare === 'toate') {
-		return select<ProgramRow>(`${PROGRAM_SELECT} ORDER BY pr.name`);
+		return select<ProgramRow>(`${PROGRAM_SELECT} ${ordonare}`);
 	}
-	return select<ProgramRow>(`${PROGRAM_SELECT} WHERE pr.stare = $1 ORDER BY pr.name`, [stare]);
+	return select<ProgramRow>(`${PROGRAM_SELECT} WHERE pr.stare = $1 ${ordonare}`, [stare]);
 }
 
 export function getProgram(id: number): Promise<ProgramRow | null> {
@@ -170,7 +187,7 @@ export interface ImportInput {
 	name: string;
 	stare: StareProgram;
 	masina_unit_id?: number | null;
-	proiect_id?: number | null;
+	part_id?: number | null;
 	note?: string | null;
 }
 
@@ -189,12 +206,12 @@ export async function importaProgram(c: Candidat, input: ImportInput): Promise<n
 
 	const res = await execute(
 		`INSERT INTO programe
-		   (proiect_id, ordine, name, stare, fisier, nume_original, cale_sursa, amprenta, octeti,
+		   (part_id, ordine, name, stare, fisier, nume_original, cale_sursa, amprenta, octeti,
 		    masina_unit_id, dialect, citit, scula_nr, scula_desc, scula_diam, scula_raza,
 		    z_min, turatie, operatii, verificat_la, note, created_at)
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
 		[
-			input.proiect_id ?? null,
+			input.part_id ?? null,
 			0,
 			input.name.trim(),
 			input.stare,
@@ -266,6 +283,60 @@ export async function deleteProgram(id: number): Promise<void> {
 	if ((alt?.n ?? 0) === 0) {
 		await invoke('program_fisier_sterge', { fisier: p.fisier }).catch(() => {});
 	}
+}
+
+// ---------------------------------------------------------------------------
+//  Atribuirea la piesa si ordinea de rulare
+// ---------------------------------------------------------------------------
+
+/**
+ * Leaga mai multe programe de o piesa, intr-o singura instructiune.
+ *
+ * In grup si nu rand cu rand: cele cinci programe ale unui gat de vioara se
+ * atribuie odata, nu in cinci drumuri. Tranșele exista pentru ca SQLite are o
+ * limita de parametri pe instructiune, iar lista poate creste.
+ */
+const PE_INSTRUCTIUNE = 200;
+
+export async function atribuiePiesa(ids: number[], partId: number | null): Promise<void> {
+	for (let i = 0; i < ids.length; i += PE_INSTRUCTIUNE) {
+		const bucata = ids.slice(i, i + PE_INSTRUCTIUNE);
+		const locuri = bucata.map((_, j) => `$${j + 2}`).join(',');
+		await execute(`UPDATE programe SET part_id = $1 WHERE id IN (${locuri})`, [partId, ...bucata]);
+	}
+}
+
+/**
+ * Scrie ordinea de rulare: poziția din lista devine `ordine`.
+ *
+ * Ordinea conteaza pe bune — la gatul de vioara se degroseaza cu freza de 22,
+ * apoi 10, apoi 1.2, apoi 0.9, si abia la final se decupeaza. Inversata, strici
+ * piesa.
+ */
+export async function reordoneaza(ids: number[]): Promise<void> {
+	for (let i = 0; i < ids.length; i++) {
+		await execute('UPDATE programe SET ordine = $1 WHERE id = $2', [i, ids[i]]);
+	}
+}
+
+/**
+ * Muta un program cu o poziție in sus sau in jos, in cadrul piesei lui.
+ *
+ * Primeste lista deja afisata, nu o citeste din baza: ordinea de pe ecran e cea
+ * pe care o vede omul, si dupa ea se face mutarea. Altfel ar putea sari peste un
+ * rand ascuns de un filtru.
+ */
+export async function mutaProgram(
+	lista: { id: number }[],
+	id: number,
+	delta: -1 | 1
+): Promise<void> {
+	const ids = lista.map((p) => p.id);
+	const i = ids.indexOf(id);
+	const j = i + delta;
+	if (i < 0 || j < 0 || j >= ids.length) return;
+	[ids[i], ids[j]] = [ids[j], ids[i]];
+	await reordoneaza(ids);
 }
 
 // ---------------------------------------------------------------------------
