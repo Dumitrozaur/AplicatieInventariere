@@ -292,7 +292,17 @@ reproduce la cerere, deci nu se poate confirma reparația printr-un test.
 2. încercare de reproducere, cu fereastra distrusă: eveniment din tray, clic pe
    notificare, suspendare și trezire, deconectare de monitor
 3. reparație, în ordinea preferinței:
-   1. urcat `tauri` și `tao`
+   1. ~~urcat `tauri` și `tao`~~ — **eliminată pe 4 octombrie 2026.** La lucrul pe
+      1.2.0 a fost nevoie oricum de urcarea pachetelor, deci s-a ajuns de la
+      `tauri` 2.11.5 la 2.12.1 și de la `tao` **0.35.3 la 0.37.1**. Panica e
+      neatinsă: același mesaj, la aceeași linie 371 din același fișier. Verificat
+      direct în sursa din registru, nu presupus.
+
+      Ce s-a aflat însă citind codul nou: tranziția `(Destroyed, Destroyed)` e
+      permisă, și doar `(Destroyed, _)` către orice altă stare crapă. Iar starea
+      `Destroyed` se atinge chiar în ramura care trimite `Event::LoopDestroyed`.
+      Deci întrebarea exactă devine: **de ce ajunge bucla să trimită
+      `LoopDestroyed`, deși noi oprim ieșirea cu `prevent_exit`?** De acolo se reia.
    2. împiedicarea ieșirii devine selectivă — ținem minte dacă noi am distrus
       fereastra intenționat, în loc să blocăm orice cerere de ieșire
    3. o fereastră ascunsă ținută în viață, ca bucla să nu ajungă niciodată în
