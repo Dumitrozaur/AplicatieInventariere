@@ -239,5 +239,72 @@ verifica(
 
 verifica('lista goala nu crapa', ordineDinNume([]), []);
 
+// ---------------------------------------------------------------------------
+// Stergerea in grup
+//
+// Secventa e cea din deleteProgramsMany: se citesc numele din magazie, se sterg
+// randurile in transe, apoi se vede ce fisier n-a mai rămas folosit.
+// ---------------------------------------------------------------------------
+console.log('');
+console.log('=== STERGEREA IN GRUP ===');
+
+// Piesa, scula si masina de la inceput au fost sterse de probele dinainte, iar
+// `adauga` cade pe id-ul 1 cand nu-i dai altul. Deci facem toate la loc.
+run(`INSERT INTO parts (id,category_id,code,name) VALUES (50,1,'CAL-150','Calus Vioara 150')`);
+run(`INSERT INTO parts (id,category_id,code,name) VALUES (51,1,'CAL-153','Calus Vioara 153')`);
+run(`INSERT INTO item_types (id,category_id,code,name) VALUES (60,1,'BN-28','Bullnose 2.8')`);
+run(`INSERT INTO item_types (id,category_id,code,name) VALUES (61,2,'CNC-9','Vertex')`);
+run(`INSERT INTO item_units (id,item_type_id,label) VALUES (62,61,'Vertex #1')`);
+const legat = { part_id: 50, item_type_id: 60, masina_unit_id: 62 };
+for (let i = 100; i < 108; i++) {
+	adauga(i, `pr${i}`, `fis${i}.nc`, legat);
+}
+verifica('opt programe pregatite', one('SELECT COUNT(*) n FROM programe WHERE id>=100').n, 8);
+
+function stergeInGrup(ids) {
+	const locuri = ids.map(() => '?').join(',');
+	const fisiere = db.prepare(`SELECT DISTINCT fisier FROM programe WHERE id IN (${locuri})`)
+		.all(...ids).map((r) => r.fisier);
+	const res = db.prepare(`DELETE FROM programe WHERE id IN (${locuri})`).run(...ids);
+	const orfane = fisiere.filter(
+		(f) => one('SELECT COUNT(*) n FROM programe WHERE fisier=?', f).n === 0
+	);
+	return { sterse: res.changes, orfane };
+}
+
+const r = stergeInGrup([100, 101, 102, 103, 104]);
+verifica('cinci randuri au dispărut', r.sterse, 5);
+verifica('cinci fisiere au rămas fara stapan, deci se sterg din magazie', r.orfane.length, 5);
+verifica('celelalte trei au rămas', one('SELECT COUNT(*) n FROM programe WHERE id>=100').n, 3);
+
+// Numele din magazie trebuie citite INAINTE de stergere; dupa, randul nu mai
+// exista si n-ai de unde sa afli ce fisier sa cureti.
+const dupa = db.prepare('SELECT fisier FROM programe WHERE id=100').all();
+verifica('dupa stergere nu se mai poate afla numele fisierului', dupa.length, 0);
+
+// O lista cu id-uri care nu exista nu trebuie sa strice nimic.
+const r2 = stergeInGrup([9001, 9002]);
+verifica('id-uri inexistente nu sterg nimic', r2.sterse, 0);
+verifica('si nu lasa fisiere orfane', r2.orfane.length, 0);
+
+// Piesa nu pleaca odata cu programele ei.
+verifica('piesa rămâne dupa ce i s-au sters programele', one('SELECT COUNT(*) n FROM parts WHERE id=50').n, 1);
+
+// ---------------------------------------------------------------------------
+// Acelasi fisier la doua randuri
+//
+// Astazi e imposibil: `fisier` are constrangere de unicitate. Testul o fixeaza,
+// ca o schimbare viitoare sa nu treaca neobservata — daca unicitatea cade,
+// stergerea trebuie sa pastreze fisierul cat timp il mai foloseste cineva.
+// ---------------------------------------------------------------------------
+let impartit = null;
+try {
+	adauga(200, 'copie', 'fis105.nc', { ...legat, part_id: 51 });
+	impartit = 'a trecut';
+} catch {
+	impartit = 'respinsa';
+}
+verifica('acelasi fisier din magazie la doua randuri e respins', impartit, 'respinsa');
+
 console.log(`\n===== ${treceri} trecute, ${caderi} picate =====\n`);
 process.exit(caderi > 0 ? 1 : 0);

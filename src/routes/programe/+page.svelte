@@ -5,6 +5,7 @@
 	import {
 		arbore,
 		atribuiePiesa,
+		deleteProgramsMany,
 		kb,
 		listPrograms,
 		mutaProgram,
@@ -35,6 +36,8 @@
 	/** ramura aleasă din arbore: `null` = tot, `{cat}` sau `{cat, piesa}` */
 	let ramura = $state<{ cat: number | null; piesa?: number } | null>(null);
 	let alese = $state<Set<number>>(new Set());
+
+	let confirmSterg = $state(false);
 
 	// atribuire
 	let piesaTinta = $state<number | null>(null);
@@ -115,14 +118,31 @@
 	function aratTot() {
 		ramura = null;
 		alese = new Set();
+		confirmSterg = false;
 	}
+
+	/**
+	 * Programele bifate ȘI vizibile.
+	 *
+	 * Căutarea poate ascunde rânduri bifate mai devreme, iar o acțiune pe ele ar
+	 * lucra pe nevăzute. La atribuire ar fi doar nedumeritor; la ștergere ar fi
+	 * primejdios. Deci tot ce face bara de jos — numărul arătat inclusiv — se
+	 * socotește pe ce ai în față.
+	 */
+	const aleseVizibile = $derived(afisate.filter((p) => alese.has(p.id)));
+	const nrAlese = $derived(aleseVizibile.length);
+	const nrVerificate = $derived(aleseVizibile.filter((p) => p.stare === 'verificat').length);
 
 	function alegeRamura(cat: number | null, piesa?: number) {
 		ramura = ramura?.cat === cat && ramura?.piesa === piesa ? null : { cat, piesa };
 		alese = new Set();
+		confirmSterg = false;
 	}
 
 	function comuta(id: number) {
+		// Orice schimbare de selecție anulează confirmarea: altfel ai putea
+		// confirma trei programe și șterge patru.
+		confirmSterg = false;
 		const s = new Set(alese);
 		if (s.has(id)) s.delete(id);
 		else s.add(id);
@@ -130,6 +150,7 @@
 	}
 
 	function comutaTot() {
+		confirmSterg = false;
 		alese = alese.size === afisate.length ? new Set() : new Set(afisate.map((p) => p.id));
 	}
 
@@ -137,7 +158,7 @@
 		if (alese.size === 0) return;
 		lucrez = true;
 		try {
-			const ids = afisate.filter((p) => alese.has(p.id)).map((p) => p.id);
+			const ids = aleseVizibile.map((p) => p.id);
 			await atribuiePiesa(ids, partId);
 			// La atribuire punem si o ordine de pornire, citita din nume: fisierele
 			// tale incep cu cifra pasului, deci de cele mai multe ori iese corect
@@ -177,6 +198,27 @@
 			await atribuie(id);
 		} catch (e) {
 			eroare = e instanceof Error ? e.message : String(e);
+			lucrez = false;
+		}
+	}
+
+	async function stergeAlese() {
+		const ids = aleseVizibile.map((p) => p.id);
+		if (ids.length === 0) return;
+		lucrez = true;
+		try {
+			const n = await deleteProgramsMany(ids);
+			anunta(
+				n === 1
+					? 'Un program a fost scos din catalog.'
+					: `${n} programe au fost scoase din catalog.`
+			);
+			alese = new Set();
+			confirmSterg = false;
+			await incarca();
+		} catch (e) {
+			eroare = e instanceof Error ? e.message : String(e);
+		} finally {
 			lucrez = false;
 		}
 	}
@@ -395,40 +437,63 @@
 				</div>
 			{/if}
 
-			{#if alese.size > 0}
-				<div class="atribuire">
-					<span class="cate">
-						{alese.size} {alese.size === 1 ? 'program selectat' : 'programe selectate'}
-					</span>
-					{#if faPiesa}
-						<form class="piesa-noua" onsubmit={creeazaPiesa}>
-							<select bind:value={nCategorie} disabled={lucrez} aria-label="Categorie">
-								{#each categorii as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
-							</select>
-							<input bind:value={nCod} placeholder="Cod" size="6" disabled={lucrez} aria-label="Cod piesă" />
-							<input bind:value={nNume} placeholder="Denumire" disabled={lucrez} aria-label="Denumire piesă" />
-							<Button type="submit" size="sm" variant="primary" loading={lucrez}>Creează și atribuie</Button>
-							<Button size="sm" variant="ghost" onclick={() => (faPiesa = false)}>Renunță</Button>
-						</form>
+			{#if nrAlese > 0}
+				<div class="atribuire" class:primejdie={confirmSterg}>
+					{#if confirmSterg}
+						<span class="cate">
+							Se șterg {nrAlese}
+							{nrAlese === 1 ? 'program' : 'programe'} din catalog{#if nrVerificate > 0}, dintre
+								care <strong>{nrVerificate} {nrVerificate === 1 ? 'verificat' : 'verificate'}</strong
+								>{/if}.
+						</span>
+						<span class="liniste">Fișierele de pe disc, de unde le-ai importat, rămân neatinse.</span>
+						<Button size="sm" variant="danger" onclick={stergeAlese} loading={lucrez}>
+							Șterge {nrAlese}
+						</Button>
+						<Button size="sm" variant="ghost" onclick={() => (confirmSterg = false)} disabled={lucrez}>
+							Nu
+						</Button>
 					{:else}
-						<select bind:value={piesaTinta} disabled={lucrez} aria-label="Piesa la care se atribuie">
-							<option value={null}>Alege piesa…</option>
-							{#each piese as p (p.id)}
-								<option value={p.id}>{p.category_name} · {p.name}</option>
-							{/each}
-						</select>
-						<Button
-							size="sm"
-							variant="primary"
-							onclick={() => atribuie(piesaTinta)}
-							disabled={lucrez || piesaTinta === null}
-						>
-							Atribuie
-						</Button>
-						<Button size="sm" onclick={() => (faPiesa = true)} disabled={lucrez}>Piesă nouă…</Button>
-						<Button size="sm" variant="ghost" onclick={() => atribuie(null)} disabled={lucrez}>
-							Scoate piesa
-						</Button>
+						<span class="cate">
+							{nrAlese} {nrAlese === 1 ? 'program selectat' : 'programe selectate'}
+						</span>
+						{#if faPiesa}
+							<form class="piesa-noua" onsubmit={creeazaPiesa}>
+								<select bind:value={nCategorie} disabled={lucrez} aria-label="Categorie">
+									{#each categorii as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+								</select>
+								<input bind:value={nCod} placeholder="Cod" size="6" disabled={lucrez} aria-label="Cod piesă" />
+								<input bind:value={nNume} placeholder="Denumire" disabled={lucrez} aria-label="Denumire piesă" />
+								<Button type="submit" size="sm" variant="primary" loading={lucrez}>Creează și atribuie</Button>
+								<Button size="sm" variant="ghost" onclick={() => (faPiesa = false)}>Renunță</Button>
+							</form>
+						{:else}
+							<select bind:value={piesaTinta} disabled={lucrez} aria-label="Piesa la care se atribuie">
+								<option value={null}>Alege piesa…</option>
+								{#each piese as p (p.id)}
+									<option value={p.id}>{p.category_name} · {p.name}</option>
+								{/each}
+							</select>
+							<Button
+								size="sm"
+								variant="primary"
+								onclick={() => atribuie(piesaTinta)}
+								disabled={lucrez || piesaTinta === null}
+							>
+								Atribuie
+							</Button>
+							<Button size="sm" onclick={() => (faPiesa = true)} disabled={lucrez}>Piesă nouă…</Button>
+							<Button size="sm" variant="ghost" onclick={() => atribuie(null)} disabled={lucrez}>
+								Scoate piesa
+							</Button>
+							<!-- Ștergerea stă despărțită de restul și împinsă la capăt: e singura
+							     acțiune de aici care nu se poate lua înapoi, deci n-are ce căuta
+							     lângă butonul pe care îl apeși des. -->
+							<span class="desparte"></span>
+							<Button size="sm" variant="danger" onclick={() => (confirmSterg = true)} disabled={lucrez}>
+								Șterge…
+							</Button>
+						{/if}
 					{/if}
 				</div>
 			{/if}
@@ -791,6 +856,23 @@
 		font-size: var(--fs-sm);
 		font-weight: var(--fw-medium);
 		margin-right: var(--sp-2);
+	}
+
+	.atribuire.primejdie {
+		border-color: var(--c-danger);
+		background: var(--c-danger-soft);
+	}
+
+	.liniste {
+		font-size: var(--fs-xs);
+		color: var(--c-text-muted);
+		margin-right: var(--sp-2);
+	}
+
+	/* împinge ștergerea la capătul barei, departe de restul */
+	.desparte {
+		flex: 1;
+		min-width: var(--sp-3);
 	}
 
 	.piesa-noua {

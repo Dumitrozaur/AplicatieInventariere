@@ -1933,3 +1933,35 @@ programul de 50.000 de puncte. Scara de adâncime se recitește când schimbi te
 altfel ar rămâne cea pentru fundalul celălalt.
 
 **Ce rămâne pentru etapa 3:** modelul mașinii, în `.glb`.
+
+### Găsit pe 9 octombrie: același program nu poate sluji două piese
+
+Ieșit la iveală în timp ce se scria ștergerea în grup. Coloana `programe.fisier`
+are constrângere de unicitate, iar numele din magazie vine din amprenta
+conținutului. Consecința: **un program nu poate apărea de două ori în catalog**,
+nici măcar legat de piese diferite.
+
+Pentru conținut dublat de-a dreptul — aceleași 125 de copii identice găsite pe disc
+— constrângerea e bună: te oprește să umpli catalogul cu același lucru.
+
+Dar blochează și un caz care are sens: aceeași gaură de cordar, același program,
+rulat și la gâtul de vioară și la cel de violoncel. Astăzi ar trebui importat de
+două ori, iar al doilea import ar cădea cu o eroare SQL brută.
+
+Nu s-a atins nimic, fiindcă nu asta era cerința. Când se ia la mână, sunt două
+drumuri:
+
+1. **Magazia ca depozit, catalogul ca listă de folosiri** — fișierul stă o dată,
+   iar mai multe rânduri arată spre el. Atunci ștergerea trebuie să păstreze
+   fișierul cât timp îl mai folosește cineva; paza din `deleteProgramsMany` există
+   deja și ar începe să lucreze.
+2. **Un program, mai multe piese** — se desface legătura într-un tabel de
+   legătură, ca la `part_tools`. Mai general, dar mai scump: ordinea de rulare e
+   per piesă, deci s-ar muta și ea acolo.
+
+Primul drum e mai mic și rezolvă cerința așa cum e formulată. Al doilea abia dacă
+merită, și numai dacă se dovedește că același program chiar se folosește des la mai
+multe piese. Deocamdată nu se știe — catalogul are nouă programe.
+
+Testul `scripts/test-programe.mjs` fixează purtarea de azi, ca o schimbare
+viitoare să nu treacă neobservată.

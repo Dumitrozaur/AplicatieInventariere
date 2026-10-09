@@ -1,6 +1,15 @@
 import { invoke } from '@tauri-apps/api/core';
 import { execute, select, selectOne } from './db';
 import { acum } from './recurenta';
+
+/**
+ * Cate id-uri intra in aceeasi instructiune.
+ *
+ * SQLite are o limita de parametri pe instructiune, iar lista de programe poate
+ * creste. Transele sunt singurul lucru care tine stergerea si atribuirea in grup
+ * corecte si cand selectia e mare.
+ */
+const PE_INSTRUCTIUNE = 200;
 // Logica de ordonare si grupare sta separat, intr-un modul care nu atinge baza —
 // ca sa poata fi verificata direct din teste. Se re-exporta de aici, ca restul
 // codului sa ia tot ce ii trebuie dintr-un singur loc.
@@ -268,21 +277,59 @@ export async function setStareProgram(id: number, stare: StareProgram): Promise<
 }
 
 /**
- * Scoate programul din catalog si fisierul din magazie.
+ * Scoate din catalog mai multe programe odată, împreună cu fișierele lor din
+ * magazie. Întoarce câte rânduri au dispărut.
  *
- * Fisierul se sterge doar daca nu-l mai foloseste nimeni: acelasi continut
- * importat de doua ori sta o singura data pe disc, sub aceeasi amprenta.
+ * Fișierele de pe disc, de unde ai importat, **nu se ating niciodată.** Se șterge
+ * doar copia din magazia aplicației.
+ *
+ * Numele din magazie se citesc **înainte** de ștergerea rândurilor, pentru că
+ * după aceea n-ar mai fi de unde. Verificarea „mai e folosit de cineva?" se face
+ * după, și e o pază care astăzi nu se declanșează niciodată: coloana `fisier` are
+ * constrângere de unicitate, deci un fișier din magazie aparține unui singur
+ * rând. O las fiindcă nu costă nimic și fiindcă regula de unicitate s-ar putea
+ * schimba — vezi nota din plan despre același program folosit la două piese.
  */
-export async function deleteProgram(id: number): Promise<void> {
-	const p = await selectOne<{ fisier: string }>('SELECT fisier FROM programe WHERE id=$1', [id]);
-	await execute('DELETE FROM programe WHERE id=$1', [id]);
-	if (!p) return;
-	const alt = await selectOne<{ n: number }>('SELECT COUNT(*) AS n FROM programe WHERE fisier=$1', [
-		p.fisier
-	]);
-	if ((alt?.n ?? 0) === 0) {
-		await invoke('program_fisier_sterge', { fisier: p.fisier }).catch(() => {});
+export async function deleteProgramsMany(ids: number[]): Promise<number> {
+	if (ids.length === 0) return 0;
+
+	const fisiere = new Set<string>();
+	for (let i = 0; i < ids.length; i += PE_INSTRUCTIUNE) {
+		const b = ids.slice(i, i + PE_INSTRUCTIUNE);
+		const locuri = b.map((_, j) => `$${j + 1}`).join(',');
+		const r = await select<{ fisier: string }>(
+			`SELECT DISTINCT fisier FROM programe WHERE id IN (${locuri})`,
+			b
+		);
+		for (const x of r) fisiere.add(x.fisier);
 	}
+
+	let sterse = 0;
+	for (let i = 0; i < ids.length; i += PE_INSTRUCTIUNE) {
+		const b = ids.slice(i, i + PE_INSTRUCTIUNE);
+		const locuri = b.map((_, j) => `$${j + 1}`).join(',');
+		const res = await execute(`DELETE FROM programe WHERE id IN (${locuri})`, b);
+		sterse += res.rowsAffected ?? 0;
+	}
+
+	for (const f of fisiere) {
+		const alt = await selectOne<{ n: number }>(
+			'SELECT COUNT(*) AS n FROM programe WHERE fisier = $1',
+			[f]
+		);
+		if ((alt?.n ?? 0) === 0) {
+			// Un fișier care nu se poate șterge nu are voie să oprească restul:
+			// rândul a dispărut deja, iar un fișier orfan în magazie nu stric nimic
+			// și se poate curăța mai târziu.
+			await invoke('program_fisier_sterge', { fisier: f }).catch(() => {});
+		}
+	}
+	return sterse;
+}
+
+/** Scoate un singur program. Trece prin aceeași cale ca ștergerea în grup. */
+export async function deleteProgram(id: number): Promise<void> {
+	await deleteProgramsMany([id]);
 }
 
 // ---------------------------------------------------------------------------
@@ -296,8 +343,6 @@ export async function deleteProgram(id: number): Promise<void> {
  * atribuie odata, nu in cinci drumuri. Tranșele exista pentru ca SQLite are o
  * limita de parametri pe instructiune, iar lista poate creste.
  */
-const PE_INSTRUCTIUNE = 200;
-
 export async function atribuiePiesa(ids: number[], partId: number | null): Promise<void> {
 	for (let i = 0; i < ids.length; i += PE_INSTRUCTIUNE) {
 		const bucata = ids.slice(i, i + PE_INSTRUCTIUNE);
