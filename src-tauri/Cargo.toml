@@ -12,7 +12,10 @@ edition = "2021"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "inventar_atelier_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Doar "rlib": aplicatia e numai pentru Windows. Sablonul Tauri cerea si
+# "staticlib" (iOS) si "cdylib" (Android) — pe desktop nu le foloseste nimic, iar
+# staticlib singura scria ~800 MB la fiecare build de dezvoltare.
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -56,6 +59,18 @@ tauri-plugin-autostart = "2"
 # pe Windows, asa ca mergem direct la API-ul WinRT.
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.7"
+
+# Build-ul de dezvoltare: bibliotecile straine (tauri, tao, sqlx...) se compileaza
+# doar cu tabela de linii, nu cu informatia completa de depanare. Folderul
+# target/debug ajunsese la 14 GB, mare parte din ea informatie despre variabilele
+# din codul altora, pe care nu ne uitam niciodata.
+# Ce ramane: codul nostru are depanare completa, iar orice panica sau backtrace
+# arata in continuare fisierul si linia, inclusiv in biblioteci (cum a fost
+# „tao runner.rs:371" din bugul 003). Ce se pierde: inspectarea variabilelor
+# cand pasesti cu depanatorul *in interiorul* unei biblioteci straine.
+# Pentru asta, se sterge temporar sectiunea de mai jos.
+[profile.dev.package."*"]
+debug = "line-tables-only"
 
 # Build-ul de release: optimizat pentru dimensiune mica a binarului.
 # Conteaza — unul dintre motivele pentru care am ales Tauri.

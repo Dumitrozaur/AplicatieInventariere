@@ -1965,3 +1965,57 @@ multe piese. Deocamdată nu se știe — catalogul are nouă programe.
 
 Testul `scripts/test-programe.mjs` fixează purtarea de azi, ca o schimbare
 viitoare să nu treacă neobservată.
+
+---
+---
+
+# Spațiul pe disc — 17 decembrie 2026
+
+## Ce s-a măsurat
+
+| Loc | Mărime |
+|---|---|
+| `src-tauri/target` (resturi de compilare) | **20,4 GiB**, din care `debug` 14 GB |
+| `%LOCALAPPDATA%\ro.atelier.inventar` (cache WebView2) | 99 MB |
+| `%APPDATA%\ro.atelier.inventar` (datele) | 81 MB: backup 59, programe 17, poze 4,5, baza 0,3 |
+| aplicația instalată | 6 MB |
+
+## Ce s-a făcut
+
+`target` șters și două setări în `Cargo.toml`, ca să nu mai crească la fel:
+
+1. **`crate-type = ["rlib"]`** în loc de `staticlib` + `cdylib` + `rlib`. Ultimele
+   două sunt pentru iOS și Android; pe Windows nu le folosește nimic, iar
+   `staticlib` singură scria 786 MB la fiecare build de dezvoltare.
+2. **Bibliotecile străine se compilează în dev doar cu tabela de linii**
+   (`profile.dev.package."*"` cu `debug = "line-tables-only"`). Codul nostru are în
+   continuare depanare completă, iar panicile și backtrace-urile arată fișierul și
+   linia, inclusiv în biblioteci. Se pierde doar inspectarea variabilelor cu
+   depanatorul *în interiorul* unei biblioteci străine. Pentru asta, se scoate
+   temporar secțiunea.
+
+| Build de dezvoltare curat | Mărime |
+|---|---|
+| depanare completă peste tot | 4,4 GB |
+| cu ambele setări | **3,1 GB** |
+
+Restul celor 14 GB de dinainte erau **acumulare**: versiuni vechi ale bibliotecilor
+rămase după urcarea lui `tauri` din octombrie și istoric de compilare incrementală.
+Cargo nu șterge nimic singur, deci folderul crește iar cu timpul. Un `cargo clean`
+din `src-tauri`, din când în când, îl readuce la zero. Prima compilare de după
+durează ~4 minute.
+
+Folderul `release` (3,5 GB) s-a șters și el. Se reface la următorul
+`npm run tauri build`. Schimbarea de `crate-type` **n-a fost încă trecută printr-un
+build de release**; acela o confirmă.
+
+## Găsit pe drum: programele nu intră în backup
+
+Arhiva zilnică are doar baza și `imagini/`. Magazia `programe/` (27 de fișiere,
+17 MB) lipsește din toate cele 14 copii, deci la o stricăciune de disc s-ar pierde
+exact programele verificate. E punctul din P4 rămas nefăcut.
+
+Propunerea discutată, încă neaprobată: pozele și programele nu se schimbă niciodată
+după import (numele vine din conținut), deci se pot ține o singură dată în
+backup, iar copiile zilnice să conțină doar baza. Ar ieși ~25 MB în loc de 59,
+acoperind și programele. Varianta simplă (le adăugăm în zip) ar urca la ~110 MB.
