@@ -2019,3 +2019,55 @@ Propunerea discutată, încă neaprobată: pozele și programele nu se schimbă 
 după import (numele vine din conținut), deci se pot ține o singură dată în
 backup, iar copiile zilnice să conțină doar baza. Ar ieși ~25 MB în loc de 59,
 acoperind și programele. Varianta simplă (le adăugăm în zip) ar urca la ~110 MB.
+
+---
+
+# Unde am rămas — 17 decembrie 2026
+
+*(Secțiunile „Unde am rămas” de mai sus sunt istorice. Aceasta le înlocuiește.)*
+
+## Ce s-a făcut în sesiunea asta
+
+1. **Recitit tot proiectul**, după o pauză de la 9 octombrie: planul, bug-urile,
+   README, PRODUCT.md.
+2. **Măsurat spațiul pe disc** (vezi secțiunea de mai sus). 20,4 GiB erau resturi
+   de compilare; datele aplicației au doar 81 MB.
+3. **Curățat `src-tauri/target`** și schimbat `Cargo.toml`, ca să nu mai crească la
+   fel: build-ul de dezvoltare curat are acum 3,1 GB în loc de 4,4, iar depanarea
+   codului nostru a rămas completă.
+4. **Commit și push** (`94f1bb0`). GitHub e la zi cu tot ce era pe calculator,
+   inclusiv cele 10 commit-uri din octombrie, urcate de utilizator.
+
+## Ce urmează — decis de utilizator
+
+**Pauză până la mutarea pe cloud și pe gazdă.** Utilizatorul pregătește
+infrastructura. După mutare, pe calculatorul ăsta rămâne doar aplicația
+instalată. Proiectul se poate șterge de aici, fiind complet pe GitHub, iar uneltele
+de compilare (Rust, Build Tools, Node) se pot dezinstala (~3–4 GB).
+
+La revenire se pornește de la **versiunea 2.0.0**, așa cum e descrisă în
+„După 1.0 — direcția pentru 1.1”: baza pe gazdă, un serviciu mic între bază și
+aplicații, autentificare, motorul de alerte mutat pe gazdă, telefonul ca aplicație
+web (PWA). Modelul de date și testele rămân. Se lucrează pe faze, aprobate pe rând.
+
+## De ținut minte la mutare
+
+- **Datele nu stau în folderul proiectului**, ci în
+  `%APPDATA%\ro.atelier.inventar`: `inventar.db`, `imagini/`, `programe/`,
+  `backup/`, `jurnal.log`. De acolo se mută.
+- **`programe/` nu intră în copiile de siguranță** — se copiază de mână. Reparația
+  (programele și pozele ținute o dată, baza zilnic) e propusă mai sus, neaprobată.
+- **Baza e în mod WAL**: se copiază cu aplicația închisă din tray (Ieșire), sau se
+  ia ultima arhivă din `backup/`. Nu doar `inventar.db` cu aplicația pornită.
+
+## Rămas deschis
+
+- **Bugul 003** (`cannot move state from Destroyed`) — deschis. La 2.0 se poate
+  schimba natura problemei, dacă motorul de alerte pleacă de pe desktop.
+- **Build-ul de release n-a fost refăcut** după schimbarea de `crate-type`.
+  Următorul `npm run tauri build` o confirmă.
+- **Versiunea din `Cargo.toml` e 1.1.0**, în `package.json` și `tauri.conf.json`
+  e 1.2.0 — de sincronizat la următorul build.
+- Din planurile anterioare, nefăcute: cererea A (categorii și subcategorii pentru
+  programe), P3–P4 din catalog, planul 1.3.0 amânat, etapa 3 a simulării
+  (modelul mașinii; modelul `brand/interiorCaluse.stl` a apărut în repo).
